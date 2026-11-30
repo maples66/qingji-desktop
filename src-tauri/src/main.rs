@@ -9,6 +9,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 
+mod update;
+use update::{app_version, open_url, update_apply, update_check, update_download};
+
 /// 钉屏便签是否处于「置顶」：决定桌面感知如何判定前台，以及鼠标能否点到下层窗口
 static STICK_TOP: AtomicBool = AtomicBool::new(false);
 const STICK_WIN_TITLE: &str = "轻钉便签";
@@ -1002,7 +1005,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             data_load, data_save, config_load, config_save, dock_layout, show_main, win_show, win_geo, quit_app,
             set_stick_on_top_cmd, data_dir, export_backup, export_json, open_folder, apply_mode, notify_balloon, append_log, drag_window,
-            timer_start, timer_end, timer_save_pos
+            timer_start, timer_end, timer_save_pos,
+            app_version, update_check, update_download, update_apply, open_url
         ])
         .setup(|app| {
             let handle = app.handle().clone();

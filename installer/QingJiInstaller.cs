@@ -380,6 +380,16 @@ namespace QingJiInstaller
             string exePath = Path.Combine(dir, ExeName);
             string icoPath = Path.Combine(dir, "app.ico");
 
+            // 覆盖安装前先结束正在运行的实例，否则 QingJi.exe 被占用无法替换
+            // （在线更新场景下安装程序是由延迟脚本在本程序退出后启动的，这里再兜一次底）
+            try
+            {
+                foreach (System.Diagnostics.Process p in System.Diagnostics.Process.GetProcessesByName("QingJi"))
+                { p.Kill(); p.WaitForExit(4000); }
+                System.Threading.Thread.Sleep(400);
+            }
+            catch { }
+
             Directory.CreateDirectory(dir);
             ExtractResource(ResExe, exePath);
             ExtractResource(ResIco, icoPath);

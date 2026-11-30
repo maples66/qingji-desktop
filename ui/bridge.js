@@ -100,6 +100,35 @@
   async function openFolder(path) {
     if (hasTauri()) return T.core.invoke("open_folder", { path });
   }
+  /* ── 在线更新（GitHub Releases）── */
+  async function appVersion() {
+    if (hasTauri()) { try { return await T.core.invoke("app_version"); } catch { return ""; } }
+    return "dev";
+  }
+  async function updateCheck() {
+    if (hasTauri()) return T.core.invoke("update_check");
+    throw new Error("仅桌面版支持在线更新");
+  }
+  async function updateDownload(url, filename) {
+    if (hasTauri()) return T.core.invoke("update_download", { url, filename });
+    throw new Error("仅桌面版支持在线更新");
+  }
+  async function updateApply(path, portable) {
+    if (hasTauri()) return T.core.invoke("update_apply", { path, portable });
+    throw new Error("仅桌面版支持在线更新");
+  }
+  function onUpdateProgress(cb) {
+    if (hasTauri() && T.event) {
+      T.event.listen("update-progress", e => {
+        const p = e.payload;
+        try { cb(typeof p === "string" ? JSON.parse(p) : p); } catch {}
+      });
+    }
+  }
+  async function openUrl(url) {
+    if (hasTauri()) return T.core.invoke("open_url", { url });
+    window.open(url, "_blank");
+  }
   async function pickFolder() {
     if (!hasTauri()) return null;
     try {
@@ -130,5 +159,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl };
 })();

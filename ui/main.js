@@ -1112,12 +1112,134 @@ function setTabHtml() {
   <div class="set-note" style="margin-top:12px">「立即备份」把备忘数据与配置各存一份带时间戳的 JSON；「导出 / 导入」用于跨设备迁移。<br>首次备份或导出时会询问存放位置，之后自动保存到该文件夹、不再打扰；也可在此手动修改路径。</div>`;
   return `
   <div class="set-about">
-    <p><b>轻记 QingJi</b> · 低占用 Windows 桌面备忘录 · v1.0.0</p>
+    <p><b>轻记 QingJi</b> · 低占用 Windows 桌面备忘录 · v<span class="mono" id="verNow">—</span></p>
     <p>快捷键：Ctrl+N 新建 · Ctrl+F 搜索 · Ctrl+B 收起侧栏 · Ctrl+Q 设置</p>
     <p>钉屏与悬浮窗互斥，启用任一自动收起主界面；钉屏默认贴桌面、触碰显形。</p>
     <p>数据保存在本机 <b class="mono">%APPDATA%\\com.qingji.desktop\\qingji.json</b>。</p>
+
+    <div class="upd-card">
+      <div class="upd-head">
+        <div class="upd-titles">
+          <div class="upd-title">检查更新</div>
+          <div class="upd-sub" id="updStatus">从 GitHub Releases 获取新版本</div>
+        </div>
+        <button class="btn-mini" id="btnUpdCheck" type="button">检测更新</button>
+      </div>
+      <div class="upd-body" id="updBody" hidden></div>
+      <div class="upd-bar" id="updBar" hidden><i id="updBarFill"></i><span class="upd-bartext" id="updBarText"></span></div>
+      <div class="upd-actions" id="updActions" hidden>
+        <button class="btn-mini upd-primary" id="btnUpdGo" type="button">下载更新</button>
+        <button class="btn-mini" id="btnUpdPage" type="button">打开发布页</button>
+      </div>
+      <div class="upd-note" id="updNote" hidden></div>
+    </div>
   </div>`;
 }
+/* ── 在线更新（GitHub Releases）── */
+const upd = { info: null, file: null, phase: "idle" };   // phase: idle | downloading | downloaded
+const MB = 1048576;
+function updSet(msg) { const s = $("#updStatus"); if (s) s.textContent = msg; }
+function updShow(el, on) { if (el) el.hidden = !on; }
+
+async function doUpdCheck() {
+  const btn = $("#btnUpdCheck");
+  if (btn) btn.disabled = true;
+  upd.file = null; upd.phase = "idle";
+  updSet("正在检查…");
+  const body = $("#updBody"), bar = $("#updBar"), act = $("#updActions"), note = $("#updNote");
+  updShow(bar, false); updShow(note, false);
+  try {
+    const r = await Bridge.updateCheck();
+    upd.info = r;
+    updShow(body, true);
+    if (!r.available) {
+      updSet(`已是最新版本 v${r.current}`);
+      body.className = "upd-body ok";
+      body.textContent = `当前 v${r.current} 已是最新（最新标签 ${r.latest}）。`;
+      updShow(act, false);
+      return;
+    }
+    updSet(`发现新版本 ${r.latest}（当前 v${r.current}）`);
+    body.className = "upd-body";
+    body.innerHTML =
+      `<div class="upd-row"><span>新版本</span><b>${esc(r.latest)}</b></div>` +
+      `<div class="upd-row"><span>下载文件</span><b class="mono">${r.assetName ? esc(r.assetName) : "未找到"}</b></div>` +
+      `<div class="upd-row"><span>体积</span><b>${(r.assetSize / MB).toFixed(1)} MB</b></div>` +
+      `<div class="upd-inline">${r.portable
+        ? "当前为<b>便携版</b>：下载新版 QingJi.exe，覆盖自身后自动重启。"
+        : "当前为<b>安装版</b>：下载新版安装程序，就地覆盖更新，备忘数据保留。"}</div>` +
+      (r.notes ? `<div class="upd-changes"><div class="upd-changes-t">更新内容</div><pre>${esc(r.notes.slice(0, 1200))}</pre></div>` : "");
+    const has = !!r.assetUrl;
+    updShow(act, true);
+    const go = $("#btnUpdGo");
+    if (go) { go.disabled = !has; go.textContent = "下载更新"; }
+    if (!has) {
+      updShow(note, true);
+      note.textContent = "该 Release 没有可下载的构建产物。请到发布页手动上传 QingJi.exe 或安装程序后再试。";
+    }
+  } catch (e) {
+    updSet("检查失败：" + (e && e.message ? e.message : String(e)));
+    updShow(body, true); body.className = "upd-body err";
+    body.textContent = "无法获取版本信息，请检查网络后重试。";
+    updShow(act, false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function doUpdGo() {
+  const r = upd.info;
+  if (!r || !r.assetUrl) return;
+  const go = $("#btnUpdGo"), note = $("#updNote");
+
+  /* 已下载 → 执行安装（会退出并重启） */
+  if (upd.phase === "downloaded") {
+    try {
+      updSet("正在更新，轻记即将重启…");
+      await Bridge.updateApply(upd.file, !!r.portable);
+    } catch (e) {
+      updSet("启动安装程序失败：" + (e && e.message ? e.message : String(e)));
+    }
+    return;
+  }
+
+  if (upd.phase === "downloading") return;
+  upd.phase = "downloading";
+  if (go) { go.disabled = true; go.textContent = "下载中…"; }
+  updShow(note, false); updShow($("#updBar"), true);
+  updSet("正在下载（本机到 GitHub 速度有限，请稍候）…");
+  try {
+    const p = await Bridge.updateDownload(r.assetUrl, r.assetName || "qingji-update.exe");
+    upd.file = p; upd.phase = "downloaded";
+    updSet(`下载完成，共 ${(r.assetSize / MB).toFixed(1)} MB`);
+    if (go) { go.disabled = false; go.textContent = "立即安装并重启"; }
+    updShow(note, true);
+    note.textContent = "点击「立即安装并重启」完成更新：轻记会退出并自动重启到新版本，备忘数据不受影响。";
+  } catch (e) {
+    upd.phase = "idle";
+    updSet("下载失败：" + (e && e.message ? e.message : String(e)));
+    updShow($("#updBar"), false);
+    if (go) { go.disabled = false; go.textContent = "重试下载"; }
+  }
+}
+
+/* 进度事件：整进程只注册一次 */
+let updProgressBound = false;
+function bindUpdProgress() {
+  if (updProgressBound || !window.Bridge || !Bridge.onUpdateProgress) return;
+  updProgressBound = true;
+  Bridge.onUpdateProgress(p => {
+    const bar = $("#updBar"), fill = $("#updBarFill"), txt = $("#updBarText");
+    if (!bar || !fill) return;
+    updShow(bar, true);
+    const pct = p.total > 0 ? Math.min(100, Math.round(p.done * 100 / p.total)) : 0;
+    fill.style.width = pct + "%";
+    if (txt) txt.textContent = p.total > 0
+      ? `${pct}% · ${(p.done / MB).toFixed(1)} / ${(p.total / MB).toFixed(1)} MB`
+      : `已下载 ${(p.done / MB).toFixed(1)} MB`;
+  });
+}
+
 function bindSettings() {
   $$("#modalBody .settings-nav button").forEach(b => b.onclick = () => {
     setTab = b.dataset.stab;
@@ -1219,6 +1341,19 @@ function bindTab() {
     on("#btnBackupNow", "click", () => runBackup("backup"));
     on("#btnExport2", "click", () => runBackup("export"));
     on("#btnImport2", "click", () => $("#btnImport").click());
+  }
+  if (setTab === "about") {
+    const vn = $("#verNow");
+    if (vn && Bridge.appVersion) {
+      Promise.resolve(Bridge.appVersion()).then(v => { if (v) vn.textContent = v; }).catch(() => { vn.textContent = "—"; });
+    }
+    bindUpdProgress();
+    on("#btnUpdCheck", "click", () => doUpdCheck());
+    on("#btnUpdGo", "click", () => doUpdGo());
+    on("#btnUpdPage", "click", () => {
+      const r = upd.info;
+      Bridge.openUrl((r && r.page) || "https://github.com/maples66/qingji-desktop/releases");
+    });
   }
 }
 function hasTauriDialog() { return !!(window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.dialog.open); }

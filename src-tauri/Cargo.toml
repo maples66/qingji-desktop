@@ -1,6 +1,6 @@
 [package]
 name = "qingji"
-version = "1.0.0"
+version = "1.1.0"
 description = "轻记 - 低占用 Windows 桌面备忘录"
 edition = "2021"
 
@@ -13,6 +13,8 @@ tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 内置在线更新：访问 GitHub Releases API 与下载资产（纯 Rust，无需系统 TLS）
+ureq = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

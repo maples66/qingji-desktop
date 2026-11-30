@@ -367,3 +367,28 @@ body.resizing *{cursor:col-resize !important}
 .set-about{font-size:13px;color:var(--ink-2);line-height:1.9}
 .set-about b{color:var(--ink)}
 .set-danger{color:var(--danger)}
+
+/* ── 在线更新卡片（与整体纸面风格一致，仅主按钮用强调色）── */
+.upd-card{margin-top:16px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-app)}
+.upd-head{display:flex;align-items:center;gap:12px}
+.upd-titles{flex:1;min-width:0}
+.upd-title{font-size:13px;font-weight:600;color:var(--ink)}
+.upd-sub{font-size:12px;color:var(--ink-3);margin-top:3px;line-height:1.5}
+.upd-body{margin-top:12px;font-size:12px;color:var(--ink-2);line-height:1.7}
+.upd-body.err{color:var(--danger)}
+.upd-row{display:flex;gap:10px;align-items:baseline}
+.upd-row span{color:var(--ink-3);min-width:64px;flex:none}
+.upd-row b{color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.upd-inline{margin-top:8px;color:var(--ink-3);line-height:1.6}
+.upd-inline b{color:var(--ink-2);font-weight:600}
+.upd-changes{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.upd-changes-t{font-size:12px;color:var(--ink-3);margin-bottom:4px}
+.upd-changes pre{margin:0;font-family:inherit;font-size:12px;color:var(--ink-2);white-space:pre-wrap;line-height:1.7;max-height:150px;overflow:auto}
+.upd-bar{margin-top:12px}
+.upd-bar i{display:block;height:6px;width:0;background:var(--accent);border-radius:99px;transition:width .18s ease}
+.upd-bartext{display:block;font-size:11px;color:var(--ink-3);margin-top:5px}
+.upd-actions{display:flex;gap:8px;margin-top:12px}
+.upd-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.upd-primary:hover{background:var(--accent-ink);border-color:var(--accent-ink);color:#fff}
+.upd-primary:disabled{opacity:.55;cursor:default}
+.upd-note{margin-top:10px;font-size:12px;color:var(--ink-2);line-height:1.6}
