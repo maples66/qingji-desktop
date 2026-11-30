@@ -63,8 +63,8 @@ csc 编译安装向导 → `/selftest` + `/dryrun` 自检 → 打 zip → `git c
 ## 内置在线更新（v1.1.0 起）
 - 入口：设置 → 关于 → 检查更新；有新版本可「下载并更新」，完成后自动重启新版本。
 - 后端 `src-tauri/src/update.rs`：`app_version` / `update_check` / `update_download` / `update_apply` / `open_url`。
-  走 `api.github.com/repos/maples66/qingji-desktop/releases/latest`，进度通过 `update-progress` 事件回传。
-- 便携版（exe 不在 `%LOCALAPPDATA%\Programs\轻记` 下）只提示并打开下载页，不自动替换文件。
+  走 `api.github.com/repos/maples66/qingji-desktop/releases/latest`；下载写入 `%TEMP%\qingji-update\`，进度通过 `update-progress` 事件（`{done,total,phase}`）回传，按 `content-length` 校验字节数后才执行替换。
+- 安装形态自动判定（看 exe 是否位于 `%LOCALAPPDATA%\Programs\轻记`）：安装版静默运行新安装程序就地覆盖；便携版用新版 `QingJi.exe` 覆盖自身后重启。两者都不动数据目录。
 - `open_url` 只允许打开本项目 GitHub 域内地址；下载文件名会被 `sanitize()` 过滤路径分隔符。
 
 ## 常见坑
