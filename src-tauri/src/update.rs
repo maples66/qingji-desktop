@@ -1,7 +1,14 @@
 // 轻记 · 在线更新（GitHub Releases）
 // 检测：api.github.com/repos/<repo>/releases/latest
 // 下载：Release 资产（本机到 GitHub 约 40KB/s，故带进度事件）
-// 安装：安装版 → 运行新安装程序就地覆盖；便携版 → 覆盖自身 exe 后重启
+// 安装：安装版 → 运行新安装程序就地覆盖；便携版 → 退出后用新版覆盖自身再重启
+//
+// 重要（v1.1.x 的两个 bug 修复）：
+//  1) 检测/下载是阻塞的网络 IO，必须放到后台线程（spawn_blocking），否则会卡死主线程
+//     导致「主界面未响应」。
+//  2) 更新落地不能把带引号的路径拼进 `cmd /c "<脚本>"`——Rust 会把内嵌引号转义成 \"，
+//     而 cmd.exe 不认这种转义，会把路径解析成 UNC `\\` 报「找不到网络路径」。
+//     改为：把脚本写成 .bat 文件，路径以独立参数（%~1..%~3）传入，绝不进入脚本正文。
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Command;
@@ -141,7 +148,14 @@ pub fn app_version(app: AppHandle) -> String {
 }
 
 #[tauri::command]
-pub fn update_check(app: AppHandle) -> Result<serde_json::Value, String> {
+pub async fn update_check(app: AppHandle) -> Result<serde_json::Value, String> {
+    // 网络请求放到后台线程，避免阻塞主线程导致界面卡顿
+    tauri::async_runtime::spawn_blocking(move || do_check(app))
+        .await
+        .map_err(|e| format!("检测任务异常：{}", e))?
+}
+
+fn do_check(app: AppHandle) -> Result<serde_json::Value, String> {
     let current = app.package_info().version.to_string();
     let url = format!("https://api.github.com/repos/{}/releases/latest", REPO);
     let body = ureq::get(&url)
@@ -185,7 +199,14 @@ pub fn update_check(app: AppHandle) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-pub fn update_download(app: AppHandle, url: String, filename: String) -> Result<String, String> {
+pub async fn update_download(app: AppHandle, url: String, filename: String) -> Result<String, String> {
+    // 阻塞式下载放到后台线程，主线程保持响应（下载期间界面不再卡死）
+    tauri::async_runtime::spawn_blocking(move || do_download(app, url, filename))
+        .await
+        .map_err(|e| format!("下载任务异常：{}", e))?
+}
+
+fn do_download(app: AppHandle, url: String, filename: String) -> Result<String, String> {
     if !(url.starts_with("https://")) {
         return Err("下载地址不合法".into());
     }
@@ -243,7 +264,32 @@ pub fn update_download(app: AppHandle, url: String, filename: String) -> Result<
     Ok(dest.to_string_lossy().to_string())
 }
 
-/// 应用更新：延迟到本程序退出后再执行，避免文件占用
+/// 把更新落地脚本写成 .bat 文件（脚本正文只含 %~1..%~3，不含任何实际路径），
+/// 真实路径通过命令行参数传入，彻底避开 cmd 的引号转义问题。
+#[cfg(windows)]
+fn write_apply_bat(portable: bool) -> std::io::Result<PathBuf> {
+    let dir = std::env::temp_dir().join("qingji-update");
+    std::fs::create_dir_all(&dir)?;
+    let bat = dir.join("apply_update.bat");
+    // 统一用 CRLF，cmd 批处理更稳妥
+    let body: &str = if portable {
+        "@echo off\r\n\
+         ping -n 6 127.0.0.1 >nul\r\n\
+         move /y \"%~2\" \"%~1\" >nul 2>&1\r\n\
+         if not exist \"%~1\" exit /b 1\r\n\
+         del /q \"%~3\" >nul 2>&1\r\n\
+         start \"\" \"%~1\"\r\n"
+    } else {
+        "@echo off\r\n\
+         ping -n 6 127.0.0.1 >nul\r\n\
+         call \"%~1\" /silent\r\n\
+         start \"\" \"%~2\"\r\n"
+    };
+    std::fs::write(&bat, body)?;
+    Ok(bat)
+}
+
+/// 应用更新：先退出本程序，再由独立 .bat 完成替换/安装并拉起新版本。
 #[tauri::command]
 pub fn update_apply(app: AppHandle, path: String, portable: bool) -> Result<(), String> {
     let p = PathBuf::from(&path);
@@ -256,27 +302,23 @@ pub fn update_apply(app: AppHandle, path: String, portable: bool) -> Result<(), 
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         use std::os::windows::process::CommandExt;
-        let script = if portable {
-            // 便携版：用新 exe 覆盖自身，再启动
-            format!(
-                "ping -n 4 127.0.0.1 >nul & copy /y \"{}\" \"{}\" & del /q \"{}\" & start \"\" \"{}\"",
-                path,
-                own.to_string_lossy(),
-                path,
-                own.to_string_lossy()
-            )
+        let bat = write_apply_bat(portable).map_err(|e| e.to_string())?;
+
+        // 关键：脚本正文里没有路径；own/staged/path/newexe 全部作为独立参数传给 cmd，
+        // 由 Rust 逐个安全加引号，不会再出现把 \" 误当路径导致的 UNC「找不到网络路径」。
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/d", "/c", bat.to_string_lossy().as_ref()]);
+        if portable {
+            // 便携版：等本进程退出后，用新 exe（path）move 覆盖自身（own），再启动。
+            // 用 move 而非 copy，规避「覆盖正在运行的 exe」被锁；own 路径不变。
+            // bat 参数：%~1=own(目标) %~2=path(新文件) %~3=path(用完删除)
+            cmd.args([own.to_string_lossy().as_ref(), path.as_str(), path.as_str()]);
         } else {
-            // 安装版：运行新安装程序静默覆盖，完成后拉起新版本
-            let dir = own.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-            format!(
-                "ping -n 4 127.0.0.1 >nul & \"{}\" /silent & start \"\" \"{}\"",
-                path,
-                dir + "\\QingJi.exe"
-            )
-        };
-        Command::new("cmd.exe")
-            .args(["/C", &script])
-            .creation_flags(CREATE_NO_WINDOW)
+            // 安装版：等本进程退出后运行安装程序静默覆盖，再启动安装目录里的新 exe。
+            // bat 参数：%~1=安装程序 %~2=安装目录下的 QingJi.exe（即 own）
+            cmd.args([path.as_str(), own.to_string_lossy().as_ref()]);
+        }
+        cmd.creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("无法启动更新程序：{}", e))?;
     }
@@ -285,10 +327,10 @@ pub fn update_apply(app: AppHandle, path: String, portable: bool) -> Result<(), 
         return Err("当前平台不支持在线更新".into());
     }
 
-    // 让上面的延迟脚本有机会接手
+    // 让上面的 .bat 有机会接手：稍后退出本程序，释放文件占用
     let handle = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
+        std::thread::sleep(Duration::from_millis(400));
         handle.exit(0);
     });
     Ok(())

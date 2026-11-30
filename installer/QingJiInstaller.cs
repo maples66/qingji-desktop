@@ -226,6 +226,7 @@ namespace QingJiInstaller
         public bool Desktop = true;
         public bool AutoStart = false;
         public bool RunAfter = true;
+        public bool Silent = false;
     }
 
     static class Program
@@ -333,7 +334,7 @@ namespace QingJiInstaller
 
                 if (silent)
                 {
-                    o.Desktop = true; o.AutoStart = false; o.RunAfter = false;
+                    o.Desktop = true; o.AutoStart = false; o.RunAfter = false; o.Silent = true;
                     DoInstall(o, prev);
                     return;
                 }
@@ -426,10 +427,14 @@ namespace QingJiInstaller
             }
             else
             {
-                string msg = prev == null
-                    ? AppName + " v" + Version + " 安装完成，可在开始菜单/桌面找到图标。"
-                    : "检测到旧版本 v" + prev + "，已覆盖更新到 v" + Version + "，备忘数据不受影响。";
-                MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // 静默安装不弹任何窗（在线更新由 .bat 负责拉起新版本）
+                if (!o.Silent)
+                {
+                    string msg = prev == null
+                        ? AppName + " v" + Version + " 安装完成，可在开始菜单/桌面找到图标。"
+                        : "检测到旧版本 v" + prev + "，已覆盖更新到 v" + Version + "，备忘数据不受影响。";
+                    MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
         }
 
