@@ -1,0 +1,254 @@
+/* 轻记 · 侧边悬浮窗：peek（半露）→ card（悬停全展）→ panel（备忘面板）
+   显隐由 settings.activeMode 驱动（与钉屏互斥）。防抖：380ms 冷却 + 520ms 折叠延时 */
+"use strict";
+const $ = s => document.querySelector(s);
+const { uid, esc, fmtTime, snippet, migrate, defaultSettings } = window.QD;
+const { renderList, renderRead } = window.QW;
+const root = $("#p");
+
+const GEO = {
+  hidden: [62, 104, 23],
+  peek:   [62, 104, 23],
+  card:   [318, 344, 0],
+  panel:  [408, 620, 0]
+};
+
+let notes = [], cats = [], settings = defaultSettings(), lastSent = null;
+let state = "hidden", desktopVisible = true, lastSwitch = Date.now(), collapseT = null;
+let geoLock = false, geoQueue = null, readId = null;
+
+/* ── 几何：合并连续请求，一请求在途时只保留最新目标 ── */
+function applyGeo() { geoQueue = GEO[state]; if (!geoLock) flushGeo(); }
+async function flushGeo() {
+  geoLock = true;
+  const g = geoQueue; geoQueue = null;
+    try { await Bridge.dock(g[0], g[1], g[2], state !== "hidden", settings.panelMonitor === "primary"); } catch {}
+  geoLock = false;
+  if (geoQueue) flushGeo();
+}
+function cooldownOk() {
+  const n = Date.now();
+  if (n - lastSwitch < 200) return false;   /* 展开/折叠冷却收紧，避免迟钝 */
+  lastSwitch = n;
+  return true;
+}
+function setState(s, force) {
+  if (s === state) return;
+  if (!force && !cooldownOk()) return;
+  else lastSwitch = Date.now();
+  clearTimeout(collapseT);
+  state = s; root.dataset.state = s;
+  applyGeo();
+  if (s === "panel") { render(); setTimeout(() => { try { $("#quick").focus(); } catch {} }, 120); }
+}
+function wanted() {              /* 悬浮窗是否应出现：模式为 dock + 总开关 + 仅桌面判定 */
+  const onlyDesk = settings.floatOnlyDesktop;
+  return settings.dockEnabled && settings.activeMode === "dock" && (!onlyDesk || desktopVisible);
+}
+function syncWants() {
+  if (!wanted()) { if (state !== "hidden") setState("hidden", true); }
+  else if (state === "hidden") setState("peek", true);
+}
+
+/* ── 数据（notes/cats）与配置（settings）分开持久化 ── */
+function persistData(immediate) {
+  const payload = JSON.stringify({ version: 2, notes, cats });
+  if (payload === lastSent) return;
+  lastSent = payload;
+  clearTimeout(persistData.t);
+  const send = () => Bridge.save(JSON.parse(payload)).then(res => {
+    /* 磁盘上存在更新版本时同步过来，避免本窗口一直带旧版本号反复被判冲突 */
+    if (QW.applyResolved(notes, res && res.resolved)) lastSent = null;
+  }).catch(() => {});
+  if (immediate) send();
+  else persistData.t = setTimeout(send, 400);
+}
+function persistSettings() { Bridge.configSave(Object.assign({ version: 2 }, settings)); }
+const persist = persistData;
+function applyTheme() {
+  const t = settings.theme;
+  if (t === "light" || t === "dark") setTheme(t);
+  else if (matchMedia("(prefers-color-scheme: dark)").matches) setTheme("dark");
+  else setTheme("light");
+}
+async function reload() {
+  try {
+    let d = window.QD.migrateData(await Bridge.load());
+    notes = d.notes; cats = d.cats;
+    settings = window.QD.migrateSettings(await Bridge.configLoad());
+    applyTheme();
+  } catch {}
+  render(); syncWants();
+}
+function setTheme(th) { document.documentElement.dataset.theme = th; }
+
+/* ── 渲染 ── */
+function itemHtml(n) {
+  const done = QW.effectiveDone(n);
+  /* 置顶：与主界面一致的红色描边标签 */
+  const pinTag = n.pinned ? '<span class="pl-pin">置顶</span>' : "";
+  return `<li class="pitem ${done ? "is-done" : ""}" data-open="${n.id}" style="--nc:${n.color || "var(--blue)"}">
+    <button class="done-box ${done ? "checked" : ""}" data-done="${n.id}"><i class="ic ${done ? "ic-checkbox-checked" : "ic-checkbox"}"></i></button>
+    <div class="pi-main"><div class="pi-t">${pinTag}<span class="pi-tt">${esc(n.title) || "（无标题）"}</span>${QW.isRepeating(n.freq) ? '<i class="ic ic-nav-repeat"></i>' : ""}${QW.timerControls(n)}</div></div></li>`;
+}
+function render() {
+  const arr = QW.undone(notes);
+  $("#gCount").textContent = arr.length;
+  /* 卡片区最多 4 条摘要，剩余用「还有 N 条」提示 */
+  const CARD_MAX = 4;
+  const shown = arr.slice(0, CARD_MAX);
+  $("#cList").innerHTML = shown.map(itemHtml).join("") || `<li class="pempty">还没有备忘，打开面板速记一条</li>`;
+  const more = arr.length - shown.length;
+  let moreEl = document.querySelector("#cMore");
+  if (!moreEl) { moreEl = document.createElement("li"); moreEl.id = "cMore"; moreEl.className = "pempty"; $("#cList").parentNode.appendChild(moreEl); }
+  moreEl.textContent = more > 0 ? `还有 ${more} 条未完成…` : "";
+  moreEl.hidden = !(more > 0);
+  if (state === "panel") {
+    const r = readId && notes.find(x => x.id === readId && !x.deleted);
+    if (r) renderRead($("#pBody"), r, cats);
+    else renderList($("#pBody"), notes, cats, "暂无待办；已完成的备忘可在主界面查看", { ctx: "panel", compact: (settings.listDensity || "standard") === "compact" });
+  }
+}
+
+/* ── 完成切换 ── */
+function toggleDone(id) {
+  const n = notes.find(x => x.id === id); if (!n) return;
+  n.done = !QW.effectiveDone(n); n.doneAt = n.done ? Date.now() : null;
+  QW.touchNote(n);
+  persist(true); render();
+}
+
+/* ── 悬停交互：碰到就预览大浮窗，点击则固定展开大浮窗 ── */
+let expandT = null;
+let previewOpen = false;   /* true = 悬停展开的预览态，离开即收起 */
+$("#grip").addEventListener("pointerenter", () => {
+  if (state !== "peek") return;
+  clearTimeout(expandT);
+  /* 触碰即预览大浮窗（不再先弹小卡片） */
+  expandT = setTimeout(() => { if (state === "peek") { previewOpen = true; setState("panel"); } }, 180);
+});
+$("#grip").addEventListener("pointerleave", () => clearTimeout(expandT));
+$("#card").addEventListener("pointerenter", () => { clearTimeout(collapseT); clearTimeout(expandT); });
+$("#card").addEventListener("pointerleave", () => {
+  clearTimeout(collapseT);
+  collapseT = setTimeout(() => { if (state === "card") setState("peek"); }, 420);
+});
+$("#panel").addEventListener("pointerenter", () => { clearTimeout(collapseT); clearTimeout(expandT); });
+$("#panel").addEventListener("pointerleave", () => {
+  if (!previewOpen) return;          /* 点击固定展开的不自动收起 */
+  clearTimeout(collapseT);
+  collapseT = setTimeout(() => { if (state === "panel") { previewOpen = false; setState("peek"); } }, 420);
+});
+/* 卡片内滚轮查看更多备忘 */
+$("#cList").addEventListener("wheel", e => {
+  const list = $("#cList");
+  if (list.scrollHeight > list.clientHeight) { e.preventDefault(); list.scrollTop += e.deltaY; }
+}, { passive: false });
+$("#grip").addEventListener("click", () => {
+  if (state === "panel") { readId = null; setState("peek", true); return; }
+  if (state === "card") { readId = null; setState("panel", true); return; }
+  if (state === "peek") { previewOpen = false; setState("panel", true); }
+});
+$("#openPanel").addEventListener("click", () => { readId = null; previewOpen = false; setState("panel", true); });
+$("#panelX").addEventListener("click", () => { readId = null; previewOpen = false; setState("peek", true); });
+function backToMain() {
+  settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true);
+  Bridge.showMain();
+}
+$("#panelHome").addEventListener("click", backToMain);
+$("#toHost").addEventListener("click", backToMain);
+$("#hideBtn").addEventListener("click", () => {           /* 收起 = 关闭悬浮窗模式（主界面不受影响） */
+  settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true);
+});
+$("#pBody").addEventListener("click", e => onOpenClick(e));
+$("#cList").addEventListener("click", e => {
+  if (handleDone(e, toggleDone, render)) return;
+  const o = e.target.closest("[data-open]");
+  if (o) { readId = o.dataset.open; setState("panel", true); render(); }
+});
+function handleDone(e, fn, after) {
+  const d = e.target.closest("[data-done]");
+  if (d) { fn(d.dataset.done); return true; }
+  return false;
+}
+function onOpenClick(e) {
+  if (handleDone(e, toggleDone, render)) return;
+  /* 列表里的计时控件：开始 / 暂停（继续）/ 更多（结束、打开悬浮窗） */
+  const tb = e.target.closest("[data-timer]");
+  if (tb) {
+    e.stopPropagation();
+    const id = tb.dataset.timer;
+    if (tb.dataset.act === "menu") {
+      const n = notes.find(x => x.id === id); if (!n) return;
+      QW.openMenu(tb, [
+        { key: "stop", label: "结束计时并确认完成", run: () => QW.timerAction("stop", id, { getNotes: () => notes, save: () => persist(true), origin: "panel", render: () => render() }) },
+        { key: "float", label: "打开计时悬浮窗", run: () => QW.timerAction("float", id, { getNotes: () => notes, save: () => persist(true), setCtx: (nn, o) => { settings.timer = { id: nn.id, title: nn.title || "", origin: o, at: Date.now() }; persistSettings(true); }, origin: "panel", render: () => render() }) }
+      ]);
+      return;
+    }
+    QW.timerAction(tb.dataset.act, id, {
+      getNotes: () => notes,
+      save: () => persist(true),
+      setCtx: (nn, o) => { settings.timer = { id: nn.id, title: nn.title || "", origin: o, at: Date.now() }; persistSettings(true); },
+      origin: "panel",
+      render: () => render()
+    });
+    return;
+  }
+  const o = e.target.closest("[data-open]");
+  if (o && state === "panel") { readId = o.dataset.open; render(); return; }
+  if (e.target.closest("[data-back]")) { readId = null; render(); return; }
+  if (e.target.closest("[data-editmain]")) {
+    if (readId) localStorage.setItem("qingji.editNote", readId);
+    Bridge.showMain();
+  }
+}
+
+/* 速记 */
+function bindQuick(sel, tipSel) {
+  QW.bindQuickSave(sel, tipSel, {
+    getNotes: () => notes,
+    getCats: () => cats,
+    setNotes: v => { notes = v; },
+    afterSave: () => render(),
+    tipText: "回车保存"
+  });
+}
+bindQuick("#quick", "#qTip");
+
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && state === "panel") { readId = null; setState("peek", true); }
+});
+
+/* 计时器标签每秒就地刷新 */
+setInterval(() => {
+  if (!notes.some(n => QW.timerRunning(n))) return;
+  QW.refreshTimerChips(notes);
+}, 1000);
+
+/* 顶部班次倒计时 */
+QW.mountWorkClock($("#phClock"), {
+  get: () => settings.workClock,
+  save: v => { settings.workClock = Object.assign({}, settings.workClock, v); persistSettings(); }
+});
+
+/* ── 启动 ── */
+(async function boot() {
+  await reload();
+  Bridge.onChange(raw => {
+    try { const d = window.QD.migrateData(JSON.parse(raw)); notes = d.notes; cats = d.cats; render(); syncWants(); } catch {}
+  });
+  Bridge.onConfigChanged(cfg => {
+    try { settings = window.QD.migrateSettings(cfg); applyTheme(); render(); syncWants(); } catch {}
+  });
+  Bridge.onModeChanged(mode => {
+    settings.activeMode = mode;
+    reload();   /* 重新读取最新数据，确保手动改回未完成的备忘即时出现 */
+    if (mode === "dock") { if (state === "hidden") setState("peek", true); }
+    else { if (state !== "hidden") setState("hidden", true); }
+  });
+  Bridge.onDockReinit(() => { settings.activeMode = "dock"; persistSettings(); reload(); if (state === "hidden") setState("peek", true); });
+  Bridge.onDesktopVisible(v => { desktopVisible = v; syncWants(); });
+  syncWants();
+  QW.enableAltDrag("panel");
+})();

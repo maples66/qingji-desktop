@@ -1,0 +1,96 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "轻记",
+  "version": "1.0.0",
+  "identifier": "com.qingji.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "轻记",
+        "url": "main.html",
+        "width": 1120,
+        "height": 700,
+        "minWidth": 860,
+        "minHeight": 520,
+        "center": true,
+        "decorations": false,
+        "resizable": true,
+        "shadow": true,
+        "visible": false
+      },
+      {
+        "label": "panel",
+        "title": "轻记悬浮窗",
+        "url": "panel.html",
+        "width": 62,
+        "height": 104,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      },
+      {
+        "label": "stick",
+        "title": "轻钉便签",
+        "url": "stick.html",
+        "width": 380,
+        "height": 440,
+        "minWidth": 320,
+        "minHeight": 260,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": false,
+        "skipTaskbar": true,
+        "resizable": true,
+        "shadow": false,
+        "focus": false,
+        "visible": false,
+        "center": true
+      },
+      {
+        "label": "timer",
+        "title": "轻记计时",
+        "url": "timer.html",
+        "width": 268,
+        "height": 140,
+        "minWidth": 268,
+        "minHeight": 140,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "center": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false,
+        "installMode": "currentUser",
+        "compression": "lzma",
+        "startMenuFolder": "轻记"
+      }
+    }
+  }
+}

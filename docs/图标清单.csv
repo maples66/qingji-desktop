@@ -1,0 +1,46 @@
+分类,图标名,标准文件名,尺寸/格式,复用位置,描述
+应用,软件主图标(源),icon/app/icon.svg,1024 SVG(可选),exe/窗口/任务栏,品牌主图形(笔+便签/桌面)
+应用,软件主图标,icon/app/icon-16.png,16 PNG,任务栏/小图标,需小尺寸清晰
+应用,软件主图标,icon/app/icon-24.png,24 PNG,任务栏,
+应用,软件主图标,icon/app/icon-32.png,32 PNG,窗口/快捷方式,
+应用,软件主图标,icon/app/icon-48.png,48 PNG,快捷方式,
+应用,软件主图标,icon/app/icon-64.png,64 PNG,,
+应用,软件主图标,icon/app/icon-128.png,128 PNG,,
+应用,软件主图标,icon/app/icon-256.png,256 PNG,ICO 内嵌,
+应用,软件主图标,icon/app/icon-512.png,512 PNG,,
+应用,软件主图标,icon/app/icon-1024.png,1024 PNG,,
+应用,Windows图标,icon/app/icon.ico,ICO(16/32/48/64/128/256),exe 嵌入,替换 src-tauri/icons/icon.ico
+应用,托盘图标,icon/app/tray-16.png,16 PNG,系统托盘,单色+透明背景
+应用,托盘图标,icon/app/tray-32.png,32 PNG,系统托盘(高DPI),单色+透明背景
+品牌,品牌标记,icon/ui/logo-mark.svg,24 SVG,标题栏/把手/面板头/便签头/空状态,与app图标同源
+标题栏,钉屏按钮,icon/ui/btn-stick.svg,24 SVG,主界面📌钉屏,把便签钉到桌面
+标题栏,悬浮窗按钮,icon/ui/btn-dock.svg,24 SVG,主界面🗔悬浮窗,右缘半露把手
+标题栏,设置,icon/ui/btn-settings.svg,24 SVG,⚙,打开设置
+标题栏,主题切换,icon/ui/btn-theme.svg,24 SVG,◐,浅/深/跟随系统
+标题栏,最小化,icon/ui/btn-minimize.svg,24 SVG,─,
+标题栏,最大化,icon/ui/btn-maximize.svg,24 SVG,▢,
+标题栏,还原,icon/ui/btn-restore.svg,24 SVG,已最大化时,可选
+标题栏,关闭,icon/ui/btn-close.svg,24 SVG,主界面/面板/便签✕,关闭到托盘
+侧栏,搜索,icon/ui/search.svg,24 SVG,搜索框放大镜,
+侧栏,全部备忘,icon/ui/nav-all.svg,24 SVG,🗂,全部视图
+侧栏,收藏,icon/ui/nav-favorite.svg,24 SVG,⭐,收藏视图
+侧栏,周期,icon/ui/nav-repeat.svg,24 SVG,🔁,周期视图/列表标记复用
+侧栏,回收站,icon/ui/nav-trash.svg,24 SVG,🗑,回收站视图
+侧栏,新建/添加,icon/ui/add.svg,24 SVG,新建备忘+添加分类,＋
+侧栏,侧栏收起,icon/ui/sidebar-collapse.svg,24 SVG,«,收起为窄栏
+侧栏,侧栏展开,icon/ui/sidebar-expand.svg,24 SVG,»,展开
+侧栏,快捷键,icon/ui/help.svg,24 SVG,⌨,快捷键说明
+侧栏,导出,icon/ui/export.svg,24 SVG,⇩,导出JSON
+侧栏,导入,icon/ui/import.svg,24 SVG,⇧,导入JSON
+编辑区,完成未勾选,icon/ui/checkbox.svg,24 SVG,编辑区+列表方框,☐
+编辑区,完成已勾选,icon/ui/checkbox-checked.svg,24 SVG,已完成态,✓/✅
+编辑区,置顶,icon/ui/pin.svg,24 SVG,编辑区+列表标记+便签钉住,📌
+编辑区,收藏空心,icon/ui/star.svg,24 SVG,☆,
+编辑区,收藏实心,icon/ui/star-fill.svg,24 SVG,★,已收藏
+编辑区,移到回收站,icon/ui/trash.svg,24 SVG,🗑,可与nav-trash同款
+编辑区,恢复,icon/ui/restore.svg,24 SVG,♻,从回收站恢复
+编辑区,提醒,icon/ui/bell.svg,24 SVG,🔔,打开提醒与频次
+浮窗,返回主界面,icon/ui/expand-to-main.svg,24 SVG,悬浮窗+便签⤢,外扩箭头
+便签,透明度,icon/ui/opacity.svg,24 SVG,◐,打开透明度调节
+设置,打开文件夹,icon/ui/folder.svg,24 SVG,数据/备份目录,可选
+设置,立即备份,icon/ui/backup.svg,24 SVG,一键备份,可选

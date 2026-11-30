@@ -1,0 +1,1066 @@
+// 轻记 · Windows 桌面版后端（Tauri v2）
+// 存储：应用数据目录下单个 JSON 文件；双窗口通过事件同步
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+
+/// 钉屏便签是否处于「置顶」：决定桌面感知如何判定前台，以及鼠标能否点到下层窗口
+static STICK_TOP: AtomicBool = AtomicBool::new(false);
+const STICK_WIN_TITLE: &str = "轻钉便签";
+
+#[cfg(windows)]
+fn set_stick_on_top(on_top: bool) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, SetWindowPos, HWND_TOPMOST, HWND_NOTOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+    let to_w = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
+    let title = to_w(STICK_WIN_TITLE);
+    unsafe {
+        // 标题唯一，按标题查找钉屏便签的原生窗口（类名交给系统匹配）
+        let hwnd: HWND = FindWindowExW(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            let insert = if on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            let _ = SetWindowPos(hwnd, insert, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn set_stick_on_top(_on_top: bool) {}
+
+#[tauri::command]
+fn set_stick_on_top_cmd(app: AppHandle, on_top: bool) -> Result<(), String> {
+    STICK_TOP.store(on_top, Ordering::Relaxed);
+    if let Some(w) = app.get_webview_window("stick") {
+        let _ = w.set_ignore_cursor_events(!on_top);
+    }
+    set_stick_on_top(on_top);
+    Ok(())
+}
+
+fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+/// 备忘数据文件（notes/cats）
+fn store_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.join("qingji.json")) }
+/// 用户习惯配置文件（浮窗位置、钉屏透明度/位置、主题等）
+fn config_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.join("qingji.config.json")) }
+
+#[tauri::command]
+fn data_load(app: AppHandle) -> Result<String, String> {
+    Ok(fs::read_to_string(store_path(&app)?).unwrap_or_default())
+}
+
+/// 并发编辑冲突合并（纯函数，便于单测）：
+/// 以 (rev, updated) 的先后判断谁更新：
+/// - 磁盘版本更新 → 保留磁盘版本；rev 严格更大时算「真冲突」，提示用户；
+/// - 版本相同则以 updated 更晚者为准（本地刚输入的内容 updated 更新，不会被顶掉）。
+/// 返回 (真冲突标题列表, 需要界面采用的磁盘版本列表)。
+/// 采用磁盘版本后界面必须同步 rev，否则同一��冲突会在每次自动保存时反复提示。
+fn merge_notes(
+    incoming: &mut serde_json::Value,
+    disk: &serde_json::Value,
+) -> (Vec<String>, Vec<serde_json::Value>) {
+    let mut conflicts: Vec<String> = Vec::new();
+    let mut resolved: Vec<serde_json::Value> = Vec::new();
+    let dnotes = disk["notes"].as_array().cloned().unwrap_or_default();
+    if let Some(mv) = incoming.get_mut("notes").and_then(|v| v.as_array_mut()) {
+        for n in mv.iter_mut() {
+            let id = n["id"].as_str().unwrap_or("").to_string();
+            if let Some(old) = dnotes.iter().find(|x| x["id"].as_str() == Some(id.as_str())) {
+                let old_rev = old["rev"].as_i64().unwrap_or(0);
+                let new_rev = n["rev"].as_i64().unwrap_or(0);
+                let old_up = old["updated"].as_i64().unwrap_or(0);
+                let new_up = n["updated"].as_i64().unwrap_or(0);
+                /* 只有内容真的不同才算冲突：updated 单独不同（例如外部脚本改过数据文件、
+                   或两边只是保存时间先后）不应弹提示 */
+                let content_changed = old["title"] != n["title"]
+                    || old["text"] != n["text"]
+                    || old["done"] != n["done"]
+                    || old["deleted"] != n["deleted"]
+                    || old["pinned"] != n["pinned"]
+                    || old["fav"] != n["fav"];
+                /* 磁盘版本不早于本地 → 采用磁盘版本 */
+                if content_changed && (new_rev, new_up) <= (old_rev, old_up) {
+                    if old_rev > new_rev {
+                        conflicts.push(old["title"].as_str().unwrap_or("（无标题）").to_string());
+                    }
+                    resolved.push(old.clone());
+                    *n = old.clone();
+                } else if !content_changed && old_rev > new_rev {
+                    /* 内容相同、只是本窗口版本号落后：静默对齐版本号，避免 rev 被写回旧值 */
+                    resolved.push(old.clone());
+                    *n = old.clone();
+                }
+            }
+        }
+    }
+    (conflicts, resolved)
+}
+
+/// 写入备忘数据。带版本戳（note.rev）的并发冲突检测：
+/// 若磁盘上的同一条备忘版本更新（rev 更大）且内容不同，则不静默覆盖先写，
+/// 而是保留磁盘版本、继续写入其余内容，并把冲突条目返回给界面提示。
+/// 同时把需要界面采用的磁盘版本一并返回，让界面同步版本号，避免同一冲突反复提示。
+#[tauri::command]
+fn data_save(app: AppHandle, window: WebviewWindow, payload: String, force: Option<bool>) -> Result<String, String> {
+    let path = store_path(&app)?;
+    let mut incoming: serde_json::Value = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
+    let disk: Option<serde_json::Value> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let mut conflicts: Vec<String> = Vec::new();
+    let mut resolved: Vec<serde_json::Value> = Vec::new();
+    if !force.unwrap_or(false) {
+        if let Some(d) = &disk {
+            let (c, r) = merge_notes(&mut incoming, d);
+            conflicts = c;
+            resolved = r;
+        }
+    }
+    let out = serde_json::to_string(&incoming).map_err(|e| e.to_string())?;
+    fs::write(&path, out.clone()).map_err(|e| e.to_string())?;
+    for w in app.webview_windows().values() {
+        if w.label() != window.label() {
+            let _ = w.emit("data-changed", &out);
+        }
+    }
+    Ok(serde_json::json!({ "ok": true, "conflicts": conflicts, "resolved": resolved }).to_string())
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::merge_notes;
+
+    fn note(id: &str, rev: i64, text: &str, updated: i64) -> serde_json::Value {
+        serde_json::json!({ "id": id, "rev": rev, "title": "T", "text": text, "updated": updated })
+    }
+
+    #[test]
+    fn 冲突时保留磁盘版本并返回条目名() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 1, "本地旧内容", 100)] });
+        let disk = serde_json::json!({ "notes": [note("a", 5, "对方新内容", 200)] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert_eq!(c.len(), 1);
+        assert_eq!(r.len(), 1);
+        assert_eq!(incoming["notes"][0]["text"], "对方新内容");
+        assert_eq!(incoming["notes"][0]["rev"], 5);
+    }
+
+    #[test]
+    fn 版本更高时正常写入() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 9, "本地新内容", 300)] });
+        let disk = serde_json::json!({ "notes": [note("a", 5, "对方旧内容", 200)] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty());
+        assert!(r.is_empty());
+        assert_eq!(incoming["notes"][0]["text"], "本地新内容");
+    }
+
+    #[test]
+    fn 新建条目不受影响() {
+        let mut incoming = serde_json::json!({ "notes": [note("new", 0, "新备忘", 10)] });
+        let disk = serde_json::json!({ "notes": [note("a", 5, "对方", 20)] });
+        let (c, _) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty());
+        assert_eq!(incoming["notes"].as_array().unwrap().len(), 1);
+    }
+
+    /* 回归：版本号相同、内容时间戳不同（例如外部脚本改过数据文件）时不应报冲突，
+       否则同一冲突会在每次自动保存时反复弹提示 */
+    #[test]
+    fn 版本相同但时间戳不同不报冲突() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 3, "同样的内容", 100)] });
+        let disk = serde_json::json!({ "notes": [note("a", 3, "同样的内容", 999)] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty(), "版本相同不应算冲突");
+        assert!(r.is_empty(), "内容一致且版本相同，无需回传磁盘版本");
+        assert_eq!(incoming["notes"][0]["updated"], 100, "内容一致时保留本地版本");
+    }
+
+    /* 回归：内容相同但本窗口版本号落后 → 静默对齐版本号，且不弹提示 */
+    #[test]
+    fn 内容相同版本落后时静默对齐版本号() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 0, "同样的内容", 100)] });
+        let disk = serde_json::json!({ "notes": [note("a", 4, "同样的内容", 900)] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty(), "内容相同不应算冲突");
+        assert_eq!(r.len(), 1, "需回传磁盘版本供界面同步 rev");
+        assert_eq!(incoming["notes"][0]["rev"], 4, "版本号对齐到磁盘");
+    }
+
+    /* 回归：磁盘版本 rev 更大、内容不同 → 判为真冲突并回传磁盘版本供界面同步 */
+    #[test]
+    fn 磁盘版本更新时回传权威版本() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 1, "本地旧内容", 100)] });
+        let disk = serde_json::json!({ "notes": [note("a", 7, "对方新内容", 900)] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert_eq!(c.len(), 1);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0]["rev"], 7);
+        assert_eq!(incoming["notes"][0]["text"], "对方新内容");
+    }
+
+    /* 回归：采用磁盘版本后再次保存不应再冲突（rev 已对齐） */
+    #[test]
+    fn 采用磁盘版本后不再重复冲突() {
+        let disk = serde_json::json!({ "notes": [note("a", 5, "对方新内容", 200)] });
+        let mut first = serde_json::json!({ "notes": [note("a", 1, "本地旧内容", 100)] });
+        let (c1, r1) = merge_notes(&mut first, &disk);
+        assert_eq!(c1.len(), 1);
+        // 界面按 resolved 同步后，本地版本 = 磁盘版本，再次保存不应再冲突
+        let mut second = serde_json::json!({ "notes": [r1[0].clone()] });
+        let (c2, _) = merge_notes(&mut second, &disk);
+        assert!(c2.is_empty());
+    }
+
+    /* 回归：删除后版本号必须前进，否则旧副本会把它「复活」 */
+    #[test]
+    fn 删除后旧版本不会复活备忘() {
+        let mut del = note("a", 6, "内容", 500);
+        del["deleted"] = serde_json::json!(true);
+        let disk = serde_json::json!({ "notes": [del.clone()] });   // 磁盘上已是「已删除」
+        let mut stale = serde_json::json!({ "notes": [note("a", 5, "内容", 400)] }); // 另一个窗口的旧副本
+        let (c, r) = merge_notes(&mut stale, &disk);
+        assert_eq!(r.len(), 1, "应采用磁盘上的已删除版本");
+        assert_eq!(stale["notes"][0]["deleted"], true, "删除状态不能被旧副本复活");
+        assert_eq!(c.len(), 1, "旧副本会被告知对方已更新");
+    }
+
+    /* 回归：删除动作自己保存时（版本号已前进），必须以本地为准、不算冲突 */
+    #[test]
+    fn 删除动作自身保存以本地为准() {
+        let mut del = note("a", 6, "内容", 500);
+        del["deleted"] = serde_json::json!(true);
+        let disk = serde_json::json!({ "notes": [note("a", 5, "内容", 400)] }); // 磁盘上还没删
+        let mut mine = serde_json::json!({ "notes": [del.clone()] });
+        let (c, r) = merge_notes(&mut mine, &disk);
+        assert!(c.is_empty(), "本地版本更新，不应报冲突");
+        assert!(r.is_empty(), "本地版本更新，不应被回滚");
+        assert_eq!(mine["notes"][0]["deleted"], true, "删除应被写入");
+    }
+}
+
+#[cfg(test)]
+mod panel_geometry_tests {
+    use super::panel_geometry;
+
+    /* 主屏 100%：贴工作区右缘，半露 12px */
+    #[test]
+    fn 主屏贴右缘() {
+        let (w, h, x, y) = panel_geometry(0.0, 0.0, 2560.0, 1392.0, 1.0, 62.0, 104.0, 12.0);
+        assert_eq!((w, h), (62, 104));
+        assert_eq!(x, 2560 - 62 + 12);
+        assert_eq!(y, 644);
+    }
+
+    /* 左侧副屏（负坐标）：贴的是副屏自己的右缘，不受主屏影响 */
+    #[test]
+    fn 负坐标副屏贴副屏右缘() {
+        let (w, _h, x, _y) = panel_geometry(-1920.0, 0.0, 1920.0, 1080.0, 1.0, 62.0, 104.0, 12.0);
+        assert_eq!(w, 62);
+        assert_eq!(x, -1920 + 1920 - 62 + 12);
+        assert!(x < 0, "副屏贴边后应仍在负坐标区域内");
+    }
+
+    /* 150% 缩放：逻辑尺寸按比例放大，且不超出工作区右缘 */
+    #[test]
+    fn 混合缩放按比例放大() {
+        let (w, h, x, _y) = panel_geometry(0.0, 0.0, 2560.0, 1392.0, 1.5, 62.0, 104.0, 12.0);
+        assert_eq!(w, 93);
+        assert_eq!(h, 156);
+        assert_eq!(x, 2560 - 93 + 18);
+    }
+
+    /* 工作区过窄：至少保留可见部分，不整体跑到屏幕外 */
+    #[test]
+    fn 窄工作区保留可见部分() {
+        let (w, _h, x, _y) = panel_geometry(0.0, 0.0, 50.0, 800.0, 1.0, 62.0, 104.0, 0.0);
+        assert_eq!(w, 62);
+        assert_eq!(x, -14, "窄屏时窗口右缘回退到工作区右缘内侧 64px 处");
+        assert!(x + 62 >= 50 - 64, "不整体跑出屏幕");
+    }
+}
+
+#[tauri::command]
+fn config_load(app: AppHandle) -> Result<String, String> {
+    Ok(fs::read_to_string(config_path(&app)?).unwrap_or_default())
+}
+
+#[tauri::command]
+fn config_save(app: AppHandle, window: WebviewWindow, payload: String) -> Result<(), String> {
+    fs::write(config_path(&app)?, payload.clone()).map_err(|e| e.to_string())?;
+    for w in app.webview_windows().values() {
+        if w.label() != window.label() {
+            let _ = w.emit("config-changed", &payload);
+        }
+    }
+    Ok(())
+}
+
+/// 悬浮窗几何：w/h 逻辑像素，overflow 为露出屏幕右缘外的比例（半露态），由 Rust 计算物理坐标。
+/// 多显示器 / 混合 DPI 适配：
+/// - 目标显示器默认取「鼠标当前所在屏幕」（用户此刻的工作屏），可强制主屏；
+/// - 使用该显示器的 work area（自动隐藏任务栏时为正确的可用区）；
+/// - 支持负坐标副屏（工作区位于主屏左侧时 px 为负也能正确贴边）。
+#[tauri::command]
+fn dock_layout(
+    app: AppHandle,
+    label: String,
+    w: f64,
+    h: f64,
+    overflow: f64,
+    visible: bool,
+    prefer_primary: Option<bool>,
+) -> Result<(), String> {
+    let win = app.get_webview_window(&label).ok_or("window missing")?;
+    if !visible {
+        let _ = win.hide();
+        return Ok(());
+    }
+    #[cfg(windows)]
+    let (wa_x, wa_y, wa_w, wa_h, scale) = {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        // 鼠标所在的物理屏幕坐标（用于判断用户当前工作屏）
+        let cursor: Option<(i32, i32)> = unsafe {
+            let mut pt: POINT = std::mem::zeroed();
+            if GetCursorPos(&mut pt) != 0 { Some((pt.x, pt.y)) } else { None }
+        };
+        let fallback = win.current_monitor().map_err(|e| e.to_string())?.ok_or("no monitor".to_string())?;
+        let monitors = win.available_monitors().unwrap_or_default();
+        let chosen = if prefer_primary.unwrap_or(false) {
+            win.primary_monitor().ok().flatten().unwrap_or_else(|| fallback.clone())
+        } else {
+            cursor
+                .and_then(|(cx, cy)| {
+                    monitors.iter().find(|m| {
+                        let p = m.position();
+                        let s = m.size();
+                        cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+                    }).cloned()
+                })
+                .unwrap_or_else(|| fallback.clone())
+        };
+        let wa = chosen.work_area();
+        let sc = chosen.scale_factor();
+        (wa.position.x as f64, wa.position.y as f64, wa.size.width as f64, wa.size.height as f64, sc)
+    };
+    #[cfg(not(windows))]
+    let (wa_x, wa_y, wa_w, wa_h, scale) = {
+        let m = win.current_monitor().map_err(|e| e.to_string())?.ok_or("no monitor".to_string())?;
+        let wa = m.work_area();
+        (wa.position.x as f64, wa.position.y as f64, wa.size.width as f64, wa.size.height as f64, m.scale_factor())
+    };
+    /* 贴右缘；若工作区放不下，至少留 64px 可见 */
+    let (w_phys, h_phys, px, py) = panel_geometry(wa_x, wa_y, wa_w, wa_h, scale, w, h, overflow);
+    win.set_size(PhysicalSize::new(w_phys, h_phys)).map_err(|e| e.to_string())?;
+    win.set_position(PhysicalPosition::new(px, py)).map_err(|e| e.to_string())?;
+    let _ = win.show();
+    Ok(())
+}
+
+/// 悬浮窗几何计算（纯函数，便于单测覆盖多显示器 / 混合 DPI）。
+/// 输入为显示器的物理 work area 与缩放比，输出为窗口物理尺寸与物理位置。
+/// - 支持负坐标副屏（工作区位于主屏左侧时贴的是副屏右缘）；
+/// - 支持 125% / 150% 等混合缩放；
+/// - 工作区放不下时至少保留 64px 可见，避免整块跑到屏幕外。
+#[allow(clippy::too_many_arguments)]
+fn panel_geometry(
+    wa_x: f64,
+    wa_y: f64,
+    wa_w: f64,
+    wa_h: f64,
+    scale: f64,
+    w: f64,
+    h: f64,
+    overflow: f64,
+) -> (u32, u32, i32, i32) {
+    let w_phys = (w * scale).min(wa_w.max(64.0));
+    let h_phys = (h * scale).max(1.0);
+    let overflow_phys = (overflow * scale).max(0.0);
+    let mut px = wa_x + wa_w - w_phys + overflow_phys;
+    if px + w_phys < wa_x + 64.0 {
+        px = wa_x + wa_w - 64.0;
+    }
+    let py = wa_y + (wa_h - h_phys) / 2.0;
+    (
+        w_phys.round().max(1.0) as u32,
+        h_phys.round().max(1.0) as u32,
+        px.round() as i32,
+        py.round() as i32,
+    )
+}
+
+#[tauri::command]
+fn show_main(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn win_show(app: AppHandle, label: String, visible: bool) -> Result<(), String> {
+    let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
+    if visible {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.emit("win-shown", "");
+    } else {
+        let _ = w.hide();
+    }
+    Ok(())
+}
+
+/// Alt + 拖拽移动窗口（窄窗口下标题栏可拖区域不足时的备用方式）。
+/// 由前端在 mousedown（Alt 键 + 非输入区）时调用，start_dragging 需要处于用户手势上下文。
+#[tauri::command]
+fn drag_window(app: AppHandle, label: String) -> Result<(), String> {
+    let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
+    let _ = w.unminimize();
+    let _ = w.start_dragging();
+    Ok(())
+}
+
+/// 前台是否为「可用桌面态」：桌面本体 / 我方自有窗口 / 悬浮窗所在副屏。
+/// 自有窗口判定避免钉屏或主界面获得焦点时被误隐藏造成自我隐藏死循环。
+#[cfg(windows)]
+fn is_desktop_foreground(app: &AppHandle) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowRect};
+    unsafe {
+        let hw = GetForegroundWindow();
+        if hw.is_null() {
+            return true; // 偶发取不到前台，保守不隐藏
+        }
+        // 我方窗口（主界面 / 悬浮窗 / 钉屏）持有前台 → 视为可用，交互时不自我隐藏
+        for label in ["main", "panel", "stick"] {
+            if let Some(w) = app.get_webview_window(label) {
+                if let Ok(h) = w.hwnd() {
+                    if h.0 as isize == hw as isize {
+                        return true;
+                    }
+                }
+            }
+        }
+        // 副屏特例：前台落在主屏左侧的另一显示器时，悬浮窗应留在副屏
+        if let Some(panel) = app.get_webview_window("panel") {
+            if panel.hwnd().is_ok() {
+                let mut rect = std::mem::zeroed();
+                if GetWindowRect(hw as HWND, &mut rect) == 1 && rect.left >= 0 {
+                    let mi = MonitorFromWindow(hw as HWND, MONITOR_DEFAULTTOPRIMARY);
+                    let mut info: MONITORINFO = std::mem::zeroed();
+                    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+                    if GetMonitorInfoW(mi, &mut info) == 1 && info.rcWork.left < 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        // 桌面本体
+        let mut buf = [0u16; 128];
+        let n = GetClassNameW(hw as HWND, buf.as_mut_ptr(), 128);
+        if n <= 0 {
+            return false;
+        }
+        let cls = String::from_utf16_lossy(&buf[..n as usize]);
+        cls == "Progman" || cls.starts_with("WorkerW")
+    }
+}
+#[cfg(not(windows))]
+fn is_desktop_foreground(_app: &AppHandle) -> bool { true }
+
+fn spawn_desktop_watch(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let mut last = true; // 事件只在变化时推送，稳态下近零开销
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            let vis = is_desktop_foreground(&handle);
+            if vis != last {
+                last = vis;
+                let _ = handle.emit("desktop-visible", vis);
+            }
+        }
+    });
+}
+
+/// 查询窗口物理位置/尺寸/缩放（钉住模式记忆位置用）
+#[tauri::command]
+fn win_geo(app: AppHandle, label: String) -> Result<String, String> {
+    let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
+    let p = w.outer_position().map_err(|e| e.to_string())?;
+    let s = w.outer_size().map_err(|e| e.to_string())?;
+    let sf = w.scale_factor().map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{{\"x\":{},\"y\":{},\"w\":{},\"h\":{},\"s\":{}}}",
+        p.x, p.y, s.width, s.height, sf
+    ))
+}
+
+/// 权威地切换浮窗模式（悬浮窗 / 钉屏 互斥）。
+/// 用与托盘相同的「定向 emit」直接通知目标窗口，避免广播在隐藏窗口上不可靠；
+/// 同时由 Rust 直接隐藏非活动窗口，保证「关得掉」与互斥。
+fn apply_mode_inner(app: &AppHandle, mode: &str) {
+    if let Some(p) = app.get_webview_window("panel") {
+        let _ = p.emit("mode-changed", mode);
+    }
+    if let Some(s) = app.get_webview_window("stick") {
+        let _ = s.emit("mode-changed", mode);
+    }
+    // 主界面也同步按钮状态（即使它当前被隐藏，定向 emit 仍能送达）
+    if let Some(m) = app.get_webview_window("main") {
+        let _ = m.emit("mode-changed", mode);
+    }
+    match mode {
+        "dock" => {
+            if let Some(s) = app.get_webview_window("stick") { let _ = s.hide(); }
+        }
+        "stick" => {
+            if let Some(p) = app.get_webview_window("panel") { let _ = p.hide(); }
+        }
+        _ => {
+            if let Some(p) = app.get_webview_window("panel") { let _ = p.hide(); }
+            if let Some(s) = app.get_webview_window("stick") { let _ = s.hide(); }
+        }
+    }
+}
+
+#[tauri::command]
+fn apply_mode(app: AppHandle, mode: String) -> Result<(), String> {
+    apply_mode_inner(&app, &mode);
+    Ok(())
+}
+
+/// 鼠标所在屏幕的工作区（物理坐标 + 缩放比），用于贴边定位浮窗。
+#[cfg(windows)]
+fn cursor_work_area(app: &AppHandle) -> (i32, i32, i32, i32, f64) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let cursor: Option<(i32, i32)> = unsafe {
+        let mut pt: POINT = std::mem::zeroed();
+        if GetCursorPos(&mut pt) != 0 { Some((pt.x, pt.y)) } else { None }
+    };
+    let fallback = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| {
+            app.get_webview_window("panel")
+                .and_then(|w| w.current_monitor().ok().flatten())
+        });
+    let monitors = app
+        .get_webview_window("main")
+        .map(|w| w.available_monitors().unwrap_or_default())
+        .unwrap_or_default();
+    let chosen = cursor
+        .and_then(|(cx, cy)| {
+            monitors
+                .iter()
+                .find(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
+                })
+                .cloned()
+        })
+        .or(fallback);
+    match chosen {
+        Some(m) => {
+            let wa = m.work_area();
+            (
+                wa.position.x as i32,
+                wa.position.y as i32,
+                wa.size.width as i32,
+                wa.size.height as i32,
+                m.scale_factor(),
+            )
+        }
+        None => (0, 0, 1920, 1080, 1.0),
+    }
+}
+
+/// 计时浮窗位置单独存一个文件：避免与主窗口共用的配置文件互相覆盖
+fn timer_pos_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = store_path(app)?;
+    Ok(dir.parent().unwrap_or(std::path::Path::new(".")).join("timer-window.json"))
+}
+
+fn saved_timer_pos(app: &AppHandle) -> Option<(i32, i32)> {
+    let p = timer_pos_path(app).ok()?;
+    let raw = fs::read_to_string(p).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let x = v.get("x")?.as_i64()? as i32;
+    let y = v.get("y")?.as_i64()? as i32;
+    Some((x, y))
+}
+
+/// 记录计时浮窗当前的位置（拖动后调用）
+#[tauri::command]
+fn timer_save_pos(app: AppHandle) -> Result<(), String> {
+    let w = app.get_webview_window("timer").ok_or("window missing".to_string())?;
+    let p = w.outer_position().map_err(|e| e.to_string())?;
+    let path = timer_pos_path(&app)?;
+    let out = serde_json::json!({ "x": p.x, "y": p.y });
+    fs::write(&path, out.to_string()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 计时悬浮窗：开始计时后隐藏主界面 / 悬浮窗 / 钉屏，只留计时浮窗浮在最上层。
+/// origin 记录计时是从哪个界面开始的，结束后回到那个界面。
+#[tauri::command]
+fn timer_start(app: AppHandle, note_id: String, title: String, origin: String) -> Result<(), String> {
+    for label in ["main", "panel", "stick"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+    let payload = serde_json::json!({ "id": note_id, "title": title, "origin": origin });
+    if let Some(t) = app.get_webview_window("timer") {
+        let _ = t.emit("timer-show", payload.to_string());
+        /* 贴到鼠标所在屏幕的右下角，避开任务栏；用户拖动过的位置优先 */
+        let (wx, wy, ww, wh, scale) = cursor_work_area(&app);
+        let w_phys = (268.0 * scale).round() as i32;
+        let h_phys = (140.0 * scale).round() as i32;
+        let (x, y) = match saved_timer_pos(&app) {
+            Some((sx, sy)) => (sx, sy),
+            None => (
+                wx + ww - w_phys - (24.0 * scale) as i32,
+                wy + wh - h_phys - (24.0 * scale) as i32,
+            ),
+        };
+        let _ = t.set_size(PhysicalSize::new(w_phys as u32, h_phys as u32));
+        let _ = t.set_position(PhysicalPosition::new(x, y));
+        let _ = t.set_always_on_top(true);
+        let _ = t.show();
+        let _ = t.set_focus();
+    }
+    Ok(())
+}
+
+/// 结束计时：隐藏计时浮窗，回到计时开始的界面。
+#[tauri::command]
+fn timer_end(app: AppHandle, origin: String) -> Result<(), String> {
+    if let Some(t) = app.get_webview_window("timer") {
+        let _ = t.hide();
+    }
+    match origin.as_str() {
+        "panel" => {
+            if let Some(p) = app.get_webview_window("panel") {
+                let _ = p.show();
+                let _ = p.emit("win-shown", "");
+            }
+        }
+        "stick" => {
+            if let Some(s) = app.get_webview_window("stick") {
+                let _ = s.show();
+                let _ = s.emit("win-shown", "");
+            }
+        }
+        _ => {
+            if let Some(m) = app.get_webview_window("main") {
+                let _ = m.unminimize();
+                let _ = m.show();
+                let _ = m.set_focus();
+                let _ = m.emit("win-shown", "");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0)
+}
+
+/// 应用数据目录（供设置界面显示数据路径）
+#[tauri::command]
+fn data_dir(app: AppHandle) -> Result<String, String> {
+    let p = store_path(&app)?;
+    Ok(p.parent().map(|x| x.display().to_string()).unwrap_or_default())
+}
+
+/// 把数据文件与配置文件各复制一份带时间戳的备份到指定目录，返回备份目录
+#[tauri::command]
+fn export_backup(app: AppHandle, dir: String) -> Result<String, String> {
+    let d = PathBuf::from(&dir);
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+    let data = store_path(&app).ok().and_then(|p| fs::read_to_string(p).ok());
+    let conf = config_path(&app).ok().and_then(|p| fs::read_to_string(p).ok());
+    if let Some(c) = data {
+        fs::write(d.join(format!("qingji-data-{}.json", secs)), c).map_err(|e| e.to_string())?;
+    }
+    if let Some(c) = conf {
+        fs::write(d.join(format!("qingji-config-{}.json", secs)), c).map_err(|e| e.to_string())?;
+    }
+    Ok(d.display().to_string())
+}
+
+/// 导出一份可迁移的 JSON（备忘+分类）到指定目录，返回写入的文件路径
+#[tauri::command]
+fn export_json(dir: String, filename: String, payload: String) -> Result<String, String> {
+    let d = PathBuf::from(&dir);
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let name = if filename.trim().is_empty() { "轻记备份.json".to_string() } else { filename };
+    let p = d.join(name);
+    fs::write(&p, payload).map_err(|e| e.to_string())?;
+    Ok(p.display().to_string())
+}
+
+/// 在系统文件管理器中打开某个文件夹
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    let mut cmd = { let mut c = std::process::Command::new("explorer"); c.arg(path); c };
+    #[cfg(target_os = "macos")]
+    let mut cmd = { let mut c = std::process::Command::new("open"); c.arg(path); c };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = { let mut c = std::process::Command::new("xdg-open"); c.arg(path); c };
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 读取上次保存的浮窗模式，决定开机是否直接显示主界面（避免闪一下再隐藏）
+fn active_mode(app: &AppHandle) -> String {
+    let raw = match config_path(app) {
+        Ok(p) => fs::read_to_string(p).unwrap_or_default(),
+        Err(_) => return "none".to_string(),
+    };
+    serde_json::from_str::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v["activeMode"].as_str().map(|s| s.to_string()))
+        .unwrap_or_else(|| "none".to_string())
+}
+
+fn toggle_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_visible().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            let _ = w.unminimize();
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+/// 单例检测：用一个命名互斥体占位，第二个实例发现已存在即直接退出，
+/// 并尝试把已有实例的主界面唤到前台，避免同时开出多个窗口。
+#[cfg(windows)]
+fn claim_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name: Vec<u16> = "Local\\QingJi.SingleInstance".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if h.is_null() {
+            return true; // 创建失败时保守放行，不影响使用
+        }
+        GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+#[cfg(not(windows))]
+fn claim_single_instance() -> bool { true }
+
+/// 把已存在实例的主界面窗口唤到前台（仅当它本来就可见时）
+#[cfg(windows)]
+fn activate_existing_main() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    let title: Vec<u16> = "轻记".encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn activate_existing_main() {}
+
+/// 系统弹框提醒：Windows 右下角气泡通知（Shell_NotifyIcon 的 NIF_INFO）。
+/// 用一个隐藏的托盘图标承载气泡，几秒后自动移除，不打扰常驻托盘本体。
+/// 点击气泡会通过消息窗口回调打开主窗口并定位到对应备忘（note_id）。
+#[tauri::command]
+fn notify_balloon(app: AppHandle, title: String, body: String, note_id: Option<String>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::UI::Shell::{
+            Shell_NotifyIconW, NOTIFYICONDATAW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{LoadIconW, IDI_INFORMATION};
+
+        const UID: u32 = 0x5147;
+        const WM_BALLOON_CLICK: u32 = 0x0400 + 1;
+
+        fn to_w(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
+        fn put(dst: &mut [u16], src: &[u16]) {
+            let n = dst.len().min(src.len());
+            dst[..n].copy_from_slice(&src[..n]);
+            if n < dst.len() { dst[n] = 0; }
+        }
+
+        /* 气泡要挂在能收到回调的窗口上才会显示 */
+        let hwnd: HWND = match ensure_balloon_window(app.clone()) {
+            Some(h) => h as HWND,
+            None => app
+                .get_webview_window("main")
+                .and_then(|w| w.hwnd().ok())
+                .map(|h| h.0 as HWND)
+                .unwrap_or(std::ptr::null_mut()),
+        };
+        if let Some(id) = note_id {
+            set_pending_note(Some(id));
+        }
+
+        unsafe {
+            let mut data: NOTIFYICONDATAW = std::mem::zeroed();
+            data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+            data.hWnd = hwnd;
+            data.uID = UID;
+            data.uCallbackMessage = WM_BALLOON_CLICK;
+            data.uFlags = NIF_INFO | NIF_ICON | NIF_TIP;
+            data.hIcon = LoadIconW(std::ptr::null_mut(), IDI_INFORMATION);
+            put(&mut data.szTip, &to_w("轻记"));
+            put(&mut data.szInfo, &to_w(&body));
+            put(&mut data.szInfoTitle, &to_w(&title));
+            data.dwInfoFlags = NIIF_INFO;
+            Shell_NotifyIconW(NIM_ADD, &data as *const NOTIFYICONDATAW);
+            /* 气泡显示几秒后移除隐藏图标（结构体含裸指针，不可跨线程传，这里就地重建） */
+            let hwnd_v = hwnd as isize;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+                let mut d: NOTIFYICONDATAW = std::mem::zeroed();
+                d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                d.hWnd = hwnd_v as HWND;
+                d.uID = UID;
+                Shell_NotifyIconW(NIM_DELETE, &d as *const NOTIFYICONDATAW);
+            });
+        }
+    }
+    Ok(())
+}
+
+/// 写入诊断日志（提醒发送失败等），保留最近 500 行
+#[tauri::command]
+fn append_log(app: AppHandle, line: String) -> Result<(), String> {
+    let path = app_dir(&app)?.join("qingji.log");
+    let mut lines: Vec<String> = fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    lines.push(format!("[{}] {}", now_hms(), line));
+    if lines.len() > 500 {
+        lines = lines.split_off(lines.len() - 500);
+    }
+    fs::write(&path, lines.join("\n")).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 当前本地时间 HH:MM:SS
+fn now_hms() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
+    let local = secs + 8 * 3600; /* 固定按 UTC+8 展示，避免额外依赖时区库 */
+    let h = (local / 3600) % 24;
+    let m = (local % 3600) / 60;
+    let s = local % 60;
+    format!("{:02}:{:02}:{:02}", h, m, s)
+}
+
+/// ── 系统气泡点击 → 打开主窗口并定位备忘 ──
+#[cfg(windows)]
+mod balloon_click {
+    use super::*;
+    use std::sync::{Mutex, OnceLock};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage,
+        HWND_MESSAGE, MSG, WNDCLASSW,
+    };
+
+    const WM_BALLOON_CLICK: u32 = 0x0400 + 1;
+
+    static PENDING: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    static APP: OnceLock<Mutex<Option<AppHandle>>> = OnceLock::new();
+    static WIN: OnceLock<Mutex<Option<isize>>> = OnceLock::new();
+
+    fn pending() -> &'static Mutex<Option<String>> { PENDING.get_or_init(|| Mutex::new(None)) }
+    fn app() -> &'static Mutex<Option<AppHandle>> { APP.get_or_init(|| Mutex::new(None)) }
+    fn win() -> &'static Mutex<Option<isize>> { WIN.get_or_init(|| Mutex::new(None)) }
+
+    pub fn set_pending(v: Option<String>) {
+        if let Ok(mut g) = pending().lock() { *g = v; }
+    }
+
+    unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if msg == WM_BALLOON_CLICK {
+            let id = { pending().lock().ok().and_then(|mut g| g.take()) };
+            let handle = { app().lock().ok().and_then(|g| g.clone()) };
+            if let (Some(handle), Some(id)) = (handle, id) {
+                let _ = handle.emit_to("main", "open-note", id);
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            return 0;
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+
+    /// 创建一个消息专用窗口（只收消息、不显示），用于接收气泡点击回调
+    pub fn ensure(app_handle: AppHandle) -> Option<isize> {
+        if let Ok(g) = win().lock() {
+            if let Some(h) = *g { return Some(h); }
+        }
+        let class_name: Vec<u16> = "QingJiBalloonWnd".encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let hinst = GetModuleHandleW(std::ptr::null());
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(wnd_proc);
+            wc.hInstance = hinst;
+            wc.lpszClassName = class_name.as_ptr();
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                0,
+                class_name.as_ptr(),
+                std::ptr::null(),
+                0,
+                0, 0, 0, 0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                hinst,
+                std::ptr::null(),
+            );
+            if hwnd.is_null() { return None; }
+            let hv = hwnd as isize;
+            if let Ok(mut g) = win().lock() { *g = Some(hv); }
+            if let Ok(mut g) = app().lock() { *g = Some(app_handle); }
+            std::thread::spawn(move || {
+                let mut msg: MSG = std::mem::zeroed();
+                loop {
+                    let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+                    if r <= 0 { break; }
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            });
+            Some(hv)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn ensure_balloon_window(app: AppHandle) -> Option<isize> {
+    balloon_click::ensure(app)
+}
+#[cfg(not(windows))]
+fn ensure_balloon_window(_app: AppHandle) -> Option<isize> {
+    None
+}
+#[cfg(windows)]
+fn set_pending_note(v: Option<String>) {
+    balloon_click::set_pending(v);
+}
+#[cfg(not(windows))]
+fn set_pending_note(_v: Option<String>) {}
+
+fn main() {
+    // 单例：已有实例在运行 → 唤起它并退出本次启动
+    if !claim_single_instance() {
+        activate_existing_main();
+        return;
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            data_load, data_save, config_load, config_save, dock_layout, show_main, win_show, win_geo, quit_app,
+            set_stick_on_top_cmd, data_dir, export_backup, export_json, open_folder, apply_mode, notify_balloon, append_log, drag_window,
+            timer_start, timer_end, timer_save_pos
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            // 系统托盘：常驻、低占用
+            let show_item = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
+            let dock_item = MenuItemBuilder::with_id("dock", "显示悬浮窗").build(app)?;
+            let stick_item = MenuItemBuilder::with_id("stick", "显示钉屏便签").build(app)?;
+            let quit_item = MenuItemBuilder::with_id("quit", "退出 轻记").build(app)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = MenuBuilder::new(app)
+                .items(&[&show_item, &dock_item, &stick_item, &sep, &quit_item])
+                .build()?;
+            let tray_img = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+                .ok()
+                .or_else(|| app.default_window_icon().cloned());
+            let _tray = TrayIconBuilder::with_id("qingji-tray")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .tooltip("轻记 · 桌面备忘录")
+                .icon(match tray_img { Some(i) => i, None => app.default_window_icon().cloned().unwrap() })
+                .on_menu_event(move |app, event| match event.id().as_ref() {
+                    "show" => { let _ = show_main(app.clone()); }
+                    "dock" => { apply_mode_inner(app, "dock"); }
+                    "stick" => { apply_mode_inner(app, "stick"); }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event({
+                    let h = handle.clone();
+                    move |tray, event| {
+                        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                            toggle_main(tray.app_handle());
+                        }
+                        let _ = &h;
+                    }
+                })
+                .build(app)?;
+
+            // 主窗口首次显示 + 启动桌面感知线程
+            // 上次若处于悬浮窗/钉屏模式，则开机不弹主界面，直接由浮窗承接
+            if active_mode(app.handle()) == "none" {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                }
+            }
+            spawn_desktop_watch(app.handle());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 无边框主窗口点关闭：隐藏到托盘，不退出进程，保持常驻低占用
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("轻记启动失败");
+}

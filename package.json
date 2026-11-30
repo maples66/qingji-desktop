@@ -1,0 +1,16 @@
+{
+  "name": "qingji-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "轻记 - 低占用 Windows 桌面备忘录 (Tauri)",
+  "scripts": {
+    "tauri": "tauri",
+    "build:win": "cargo xwin build --release --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  },
+  "dependencies": {
+    "qingji-desktop": "file:"
+  }
+}

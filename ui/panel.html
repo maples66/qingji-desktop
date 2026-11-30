@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<title>轻记悬浮窗</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div id="p" data-state="hidden">
+  <button id="grip" aria-label="轻记，点击展开备忘" title="打开轻记悬浮窗">
+    <span class="g-glyph" aria-hidden="true"><i class="ic ic-logo"></i></span>
+    <span class="g-count" id="gCount">0</span>
+  </button>
+  <div id="card">
+    <div class="ch"><span class="ch-t">最近备忘</span>
+      <span class="ch-sp">
+        <button class="ch-ic" id="toHost" title="打开主界面"><i class="ic ic-expand"></i></button>
+        <button class="ch-ic" id="hideBtn" title="收起悬浮窗"><i class="ic ic-btn-close"></i></button>
+      </span>
+    </div>
+    <ul class="plist" id="cList"></ul>
+    <div class="cfoot"><button class="copen" id="openPanel">查看我的备忘<i class="ic ic-side-expand"></i></button></div>
+  </div>
+  <div id="panel">
+    <div class="ph"><span class="ph-t"><span class="ph-g"><i class="ic ic-logo"></i></span>轻记 · 备忘</span>
+      <span class="ph-clock" id="phClock" data-tauri-drag-region="false"></span>
+      <button class="ph-x" id="panelHome" title="返回主界面" aria-label="返回主界面"><i class="ic ic-expand"></i></button>
+      <button class="ph-x" id="panelX" title="关闭备忘，退回侧边半露" aria-label="关闭"><i class="ic ic-btn-close"></i></button></div>
+    <div class="pb" id="pBody"></div>
+    <div class="pf"><textarea id="quick" rows="1" placeholder="输入内容，回车速记（Shift+Enter 换行）" aria-label="速记输入框，回车保存，Shift+Enter 换行"></textarea><span class="pf-tip" id="qTip">回车保存</span></div>
+  </div>
+  <div id="tip" class="toast"></div>
+</div>
+<script src="bridge.js"></script>
+<script src="data.js"></script>
+<script src="widget.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

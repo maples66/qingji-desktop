@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <defs><clipPath id="opacityClip"><rect x="4" y="4" width="16" height="16" rx="2.2"/></clipPath></defs>
+  <rect x="4" y="4" width="16" height="16" rx="2.2"/>
+  <g clip-path="url(#opacityClip)"><path d="M5.8 20 20 5.8M10.4 20 20 10.4M15 20 20 15"/></g>
+</svg>

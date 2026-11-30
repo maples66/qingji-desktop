@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<title>轻记</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="main.css">
+</head>
+<body>
+<div id="app">
+  <header class="titlebar">
+    <span class="tb-glyph" data-tauri-drag-region><i class="ic ic-logo"></i></span>
+    <span class="tb-name" data-tauri-drag-region>轻记</span>
+    <span class="tb-clock" id="tbClock" data-tauri-drag-region="false"></span>
+    <span class="tb-fill" data-tauri-drag-region></span>
+    <div class="tb-actions">
+      <button id="btnStick" class="tb-flag" title="钉屏便签：贴在桌面的透明备忘录"><i class="ic ic-btn-stick"></i>钉屏</button>
+      <button id="btnDock" class="tb-dock" title="收起主界面，发送到屏幕右缘悬浮窗"><i class="ic ic-btn-dock"></i>悬浮窗</button>
+      <button id="btnSetting" class="tb-win" title="设置"><i class="ic ic-btn-settings"></i></button>
+      <button id="btnDark" class="tb-win" title="切换深浅色"><i class="ic ic-btn-theme"></i></button>
+      <button id="btnMin" class="tb-win" title="最小化"><i class="ic ic-btn-minimize"></i></button>
+      <button id="btnMax" class="tb-win" title="最大化"><i class="ic ic-btn-maximize"></i></button>
+      <button id="btnClose" class="tb-win tb-close" title="关闭到托盘" aria-label="关闭到托盘"><i class="ic ic-btn-close"></i></button>
+    </div>
+  </header>
+
+  <div class="win-body">
+    <aside class="sidebar" id="sidebar" aria-label="导航">
+      <div class="side-top"><button id="sideToggle" class="side-toggle" title="收起 / 展开侧栏 (Ctrl+B)"><i class="ic ic-side-collapse"></i></button></div>
+      <div class="side-search">
+        <i class="ic ic-search" aria-hidden="true"></i>
+        <input id="searchInput" type="search" placeholder="搜索" autocomplete="off" aria-label="搜索">
+      </div>
+      <button id="btnNew" class="btn-new" title="新建备忘 · Ctrl+N"><i class="ic ic-add nav-ic"></i><span class="nav-label">新建备忘</span><span class="btn-new-kbd">Ctrl+N</span></button>
+      <div class="nav-list" role="listbox" aria-label="视图">
+        <button class="nav-item active" data-view="all" title="全部备忘录"><i class="ic ic-nav-all nav-ic"></i><span class="nav-label">全部备忘录</span><span class="nav-count-text" data-count="all"></span><span class="nav-sort" id="sortBtn" title="排序方式" aria-haspopup="true" aria-expanded="false" role="button" aria-label="排序方式"><i class="ic ic-sort"></i></span></button>
+        <button class="nav-item" data-view="fav" title="收藏"><i class="ic ic-nav-favorite nav-ic"></i><span class="nav-label">收藏</span><span class="nav-count" data-count="fav"></span></button>
+        <button class="nav-item" data-view="freq" title="周期任务：按天 / 工作日 / 每周重复的备忘"><i class="ic ic-nav-repeat nav-ic"></i><span class="nav-label">周期任务</span><span class="nav-count" data-count="freq"></span></button>
+        <button class="nav-item" data-view="trash" title="回收站"><i class="ic ic-nav-trash nav-ic"></i><span class="nav-label">回收站</span><span class="nav-count" data-count="trash"></span></button>
+        <div class="sort-pop side-pop" id="sortPop" hidden role="menu">
+          <button data-sort="updated" role="menuitem">最近编辑</button>
+          <button data-sort="created" role="menuitem">创建时间</button>
+          <button data-sort="due" role="menuitem">截止时间</button>
+          <button data-sort="manual" role="menuitem">置顶优先</button>
+        </div>
+      </div>
+      <div class="side-group-title">分类</div>
+      <div id="catList" class="cat-list"></div>
+      <button id="btnAddCat" class="btn-addcat" title="添加分类"><i class="ic ic-add nav-ic"></i><span class="nav-label">添加分类</span></button>
+      <footer class="side-foot">
+        <button id="btnHelp" title="快捷键说明" aria-label="快捷键说明"><i class="ic ic-help"></i></button>
+        <button id="btnExport" title="导出全部备忘为 JSON 文件" aria-label="导出备忘"><i class="ic ic-export"></i></button>
+        <button id="btnImport" title="从 JSON 文件导入备忘" aria-label="导入备忘"><i class="ic ic-import"></i></button>
+        <input id="importFile" type="file" accept="application/json" hidden>
+      </footer>
+    </aside>
+
+    <div class="v-split" id="sideSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整侧栏宽度" title="拖动调整侧栏宽度（← → 微调）"></div>
+
+    <div class="list-pane" aria-label="备忘列表">
+      <div class="list-head"><span id="listTitle">全部备忘录</span>
+        <span id="listCount"></span>
+        <div class="list-tools">
+          <button class="sort-btn quiet" id="densityBtn" title="显示方式" aria-haspopup="true" aria-expanded="false"><i class="ic ic-more"></i></button>
+          <div class="sort-pop" id="densityPop" hidden role="menu">
+            <button data-density="standard" role="menuitem">标准</button>
+            <button data-density="compact" role="menuitem">紧凑</button>
+          </div>
+        </div>
+      </div>
+      <div class="done-filter" id="doneFilter" hidden role="group" aria-label="按完成状态筛选">
+        <button data-df="all" class="on" type="button">全部</button>
+        <button data-df="todo" type="button">未完成</button>
+        <button data-df="done" type="button">已完成</button>
+      </div>
+      <ul id="noteList" class="note-list"></ul>
+      <div id="listEmpty" class="list-empty" hidden>
+        <p id="listEmptyText">还没有备忘</p>
+        <p><button class="btn-mini js-new">＋ 新建第一条</button></p>
+        <p id="listEmptyClear" hidden><button class="btn-mini" id="btnClearSearch">清空搜索</button></p>
+      </div>
+    </div>
+
+    <div class="v-split" id="listSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整列表宽度" title="拖动调整列表宽度（← → 微调）"></div>
+
+    <main class="editor-pane" aria-label="备忘编辑区">
+      <div class="editor-empty" id="editorEmpty">
+        <span class="editor-empty-glyph" aria-hidden="true"><i class="ic ic-logo"></i></span>
+        <p>选择一条备忘，或 <button class="btn-mini js-new">新建备忘</button></p>
+      </div>
+      <div class="editor" id="editor" hidden>
+        <div class="ed-meta">
+          <span id="edTime"></span>
+          <span class="ed-tools">
+            <button id="btnPin" class="ed-tool" title="置顶" aria-label="置顶" aria-pressed="false"><i class="ic ic-pin"></i></button>
+            <button id="btnFav" class="ed-tool" title="收藏" aria-label="收藏" aria-pressed="false"><i class="ic ic-star"></i></button>
+            <button id="btnTrash" class="ed-tool ed-tool-danger" title="移到回收站" aria-label="移到回收站"><i class="ic ic-trash"></i></button>
+          </span>
+        </div>
+        <input id="edTitle" class="ed-title" placeholder="备忘标题" autocomplete="off">
+        <div class="ed-freq">
+          <button id="btnFreq" class="rem-chip" title="设置重复频次（必选）"><i class="ic ic-nav-repeat rem-chip-ic"></i>频次<span class="rem-chip-sep">·</span><span id="freqHint" class="rem-chip-hint">不设重复</span></button>
+          <button id="btnReminder" class="rem-chip" title="设置提醒方式与时间（可选）"><i class="ic ic-bell rem-chip-ic"></i>提醒<span class="rem-chip-sep">·</span><span id="reminderHint" class="rem-chip-hint">关闭</span></button>
+          <button id="btnTimer" class="rem-chip tm-add" title="开启 / 关闭这条备忘的计时器"><i class="ic ic-timer rem-chip-ic"></i>计时器<span class="rem-chip-sep">·</span><span id="timerHint" class="rem-chip-hint">关闭</span></button>
+        </div>
+        <textarea id="edBody" class="ed-body" placeholder="开始记录你的想法…&#10;支持 Markdown 快捷输入"></textarea>
+        <div class="ed-foot">
+          <span id="saveState" class="save-state" role="status" aria-live="polite">已保存</span>
+          <button class="btn-mini" id="saveRetry" hidden title="重新写入磁盘">重试保存</button>
+          <button class="btn-mini" id="saveCopy" hidden title="复制当前标题与正文到剪贴板">复制内容</button>
+          <button class="btn-mini ed-cat-btn" id="btnSetCat" title="把这条备忘加入已有分类" aria-haspopup="true" aria-expanded="false"><i class="ic ic-folder"></i><span id="edCatLabel">设置分类</span></button>
+          <span class="ed-count" id="edCount" title="按不含空格、换行与 Markdown 标记的字符数统计">0 字</span>
+        </div>
+      </div>
+      <div class="trashbar" id="trashBar" hidden>
+        <p class="trash-tip">这里是回收站：删除的备忘会保留在这里，可恢复或彻底删除。</p>
+        <div class="trash-actions">
+          <button id="btnRestoreAll" class="btn-mini">全部恢复</button>
+          <button id="btnClearTrash" class="btn-mini btn-danger">清空回收站</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle">新建分类</h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions">
+      <button id="modalOk" class="btn-primary">确定</button>
+      <button id="modalCancel" class="btn-ghost">取消</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="bridge.js"></script>
+<script src="data.js"></script>
+<script src="widget.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

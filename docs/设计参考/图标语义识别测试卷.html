@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>轻记 · 图标语义识别测试卷（5 人快速识别）</title>
+<style>
+  :root{--ink:#1A1A1A;--ink-2:#5A564E;--line:#E0DDD6;--bg:#F2F0EC;--paper:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 36px;background:var(--bg);color:var(--ink);
+       font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;line-height:1.7}
+  h1{font-size:22px;font-weight:600;margin:0 0 6px}
+  .sub{font-size:13px;color:var(--ink-2);margin-bottom:6px}
+  .src{font-size:12px;color:var(--ink-2);margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;background:var(--paper);
+        border:1px solid var(--line);border-radius:6px;padding:14px}
+  .cell{text-align:center}
+  .box{position:relative;height:52px;border:1px solid var(--line);border-radius:5px;display:grid;place-items:center}
+  .box svg{width:20px;height:20px;color:var(--ink)}
+  .mark{position:absolute;left:4px;top:2px;font-size:12px;color:var(--ink-2)}
+  .cap{margin-top:4px;font-size:12px;color:var(--ink-2)}
+  h2{font-size:14px;font-weight:600;margin:22px 0 8px}
+  ol{margin:0;padding-left:20px;font-size:13px;color:var(--ink-2)}
+  ol li{margin-bottom:4px}
+  table{width:100%;border-collapse:collapse;font-size:13px;background:var(--paper);border:1px solid var(--line)}
+  th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left}
+  th{background:#FAF9F7;font-weight:600}
+  .hint{font-size:12px;color:var(--ink-2);margin-top:6px}
+</style>
+</head>
+<body>
+<h1>轻记 · 图标语义识别测试卷</h1>
+<div class="sub">用途：验证「图标语义识别」改造后的可识别性。请 5 位未参与设计的同事各测一次，在下面 14 个图标里说出它代表什么操作，全程控制在 3 分钟内。</div>
+<div class="src">图形直接取自源码目录 <code>ui/icons/*.svg</code>（与打包进 QingJi.exe 的资源一致），非手绘近似稿；生成脚本：<code>.build-tmp/gen_icon_sheet.py</code>。</div>
+
+<div class="grid">
+<div class="cell"><div class="box"><span class="mark">A</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <rect x="4.5" y="7" width="15" height="12.4" rx="1.6"/>
+  <path d="M9.4 4.6h5.2v2.9H9.4z"/>
+  <path d="M7.4 11h9.2M7.4 14.4H13"/>
+</svg></div><div class="cap">btn-stick</div></div>
+<div class="cell"><div class="box"><span class="mark">B</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M8.2 4.2h7.6l-.8 4.1 2.1 2.1v2H7v-2l2.1-2.1z"/>
+  <path d="M12 12.4v8.1"/>
+</svg></div><div class="cap">pin</div></div>
+<div class="cell"><div class="box"><span class="mark">C</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<rect x="5.2" y="10.4" width="13.6" height="9.8" rx="1.8"/>
+  <path d="M8.3 10.4V8.2a3.7 3.7 0 0 1 7.4 0v2.2"/>
+  <path d="M12 14.2v2.2"/>
+</svg></div><div class="cap">lock</div></div>
+<div class="cell"><div class="box"><span class="mark">D</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6.6 17.4 16.2 7.8a1.8 1.8 0 0 1 2.5 0l.9.9a1.8 1.8 0 0 1 0 2.5L10 20.7H6.6z"/>
+  <path d="M13.9 10.1 16.9 13.1"/>
+  <path d="M6.6 17.4 10 20.7"/>
+</svg></div><div class="cap">edit</div></div>
+<div class="cell"><div class="box"><span class="mark">E</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M8 8V5.5A1.5 1.5 0 0 1 9.5 4h9A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H16"/>
+  <rect x="4" y="8" width="12" height="12" rx="1.5"/>
+</svg></div><div class="cap">btn-restore</div></div>
+<div class="cell"><div class="box"><span class="mark">F</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <path d="M2.8 5.5v5h5"/>
+  <path d="M5.1 14.6a8 8 0 1 0 2-8.2L2.8 10.5"/>
+</svg></div><div class="cap">restore</div></div>
+<div class="cell"><div class="box"><span class="mark">G</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M13.5 4H20v6.5M20 4l-7.2 7.2M10.5 20H4v-6.5M4 20l7.2-7.2"/>
+</svg></div><div class="cap">expand-to-main</div></div>
+<div class="cell"><div class="box"><span class="mark">H</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<circle cx="12" cy="12" r="8.5"/>
+  <path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/>
+</svg></div><div class="cap">btn-theme</div></div>
+<div class="cell"><div class="box"><span class="mark">I</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  <defs><clipPath id="opacityClip"><rect x="4" y="4" width="16" height="16" rx="2.2"/></clipPath></defs>
+  <rect x="4" y="4" width="16" height="16" rx="2.2"/>
+  <g clip-path="url(#opacityClip)"><path d="M5.8 20 20 5.8M10.4 20 20 10.4M15 20 20 15"/></g>
+</svg></div><div class="cap">opacity</div></div>
+<div class="cell"><div class="box"><span class="mark">J</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="m12 3.2 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>
+</svg></div><div class="cap">star</div></div>
+<div class="cell"><div class="box"><span class="mark">K</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l.8 12.2a1.8 1.8 0 0 0 1.8 1.7h5.8a1.8 1.8 0 0 0 1.8-1.7L17.5 7"/>
+  <path d="M10 10.5v6.5M14 10.5v6.5"/>
+</svg></div><div class="cap">trash</div></div>
+<div class="cell"><div class="box"><span class="mark">L</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M20 8.5A7.8 7.8 0 0 0 6.5 6L4.5 8"/>
+  <path d="M4.5 4.5V8h3.5M4 15.5A7.8 7.8 0 0 0 17.5 18l2-2"/>
+  <path d="M19.5 19.5V16H16"/>
+</svg></div><div class="cap">nav-repeat</div></div>
+<div class="cell"><div class="box"><span class="mark">M</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="13.4" r="7.2"/>
+  <path d="M12 13.4V9.6"/>
+  <path d="M9.4 3.4h5.2"/>
+</svg></div><div class="cap">timer</div></div>
+<div class="cell"><div class="box"><span class="mark">N</span><svg width="20" height="20" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M8 4.5H5.5A1.5 1.5 0 0 0 4 6v12a1.5 1.5 0 0 0 1.5 1.5H8"/>
+  <path d="m15 8-4 4 4 4M20 8l-4 4 4 4"/>
+</svg></div><div class="cap">sidebar-collapse</div></div>
+</div>
+
+<h2>作答说明</h2>
+<ol>
+  <li>请勿查看图标文件名（图标下方小字），只看图形作答，回答写成「图形 = 做什么」。</li>
+  <li>每个图标写一个最直觉的理解；若说不出或犹豫超过 3 秒，请记「不认识」。</li>
+  <li>特别关注三组曾被反馈易混的图标：钉屏 / 置顶 / 钉住，窗口还原 / 回收站恢复 / 打开主界面，深浅色 / 透明度。</li>
+  <li>每人一份，下方附答案页，测试人请勿提前翻看。</li>
+</ol>
+
+<h2>作答表（每题一个符号：A=正确，B=相近易混，C=错误，D=不认识）</h2>
+<table>
+<tr><th>题号</th><th>A</th><th>B</th><th>C</th><th>D</th><th>被测者备注</th></tr>
+<tr><td>A</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>B</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>C</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>D</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>E</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>F</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>G</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>H</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>I</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>J</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>K</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>L</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>M</td><td></td><td></td><td></td><td></td><td></td></tr>
+<tr><td>N</td><td></td><td></td><td></td><td></td><td></td></tr>
+</table>
+
+<h2>答案页（测试人保留，勿提前发）</h2>
+<table>
+<tr><th>字母</th><th>图标文件</th><th>正确语义</th><th>易混干扰项</th></tr>
+<tr><td>A</td><td>btn-stick</td><td>钉屏：把便签贴到桌面上</td><td>置顶、编辑</td></tr>
+<tr><td>B</td><td>pin</td><td>置顶：这条备忘排在列表最前</td><td>钉屏、钉住</td></tr>
+<tr><td>C</td><td>lock</td><td>钉住：锁定钉屏便签的位置与大小</td><td>置顶</td></tr>
+<tr><td>D</td><td>edit</td><td>编辑：修改这条备忘</td><td>新建</td></tr>
+<tr><td>E</td><td>btn-restore</td><td>窗口还原：把最大化的窗口变回原来大小</td><td>从回收站恢复</td></tr>
+<tr><td>F</td><td>restore</td><td>恢复：把回收站里的备忘放回来</td><td>窗口还原</td></tr>
+<tr><td>G</td><td>expand-to-main</td><td>打开主界面 / 展开到主窗口</td><td>窗口最大化</td></tr>
+<tr><td>H</td><td>btn-theme</td><td>切换深浅色主题</td><td>透明度</td></tr>
+<tr><td>I</td><td>opacity</td><td>调整静止时的透明度</td><td>深浅色主题</td></tr>
+<tr><td>J</td><td>star</td><td>收藏</td><td>置顶</td></tr>
+<tr><td>K</td><td>trash</td><td>删除 / 移到回收站</td><td>清空</td></tr>
+<tr><td>L</td><td>nav-repeat</td><td>周期任务（重复提醒）</td><td>刷新</td></tr>
+<tr><td>M</td><td>timer</td><td>计时 / 倒计时</td><td>提醒闹钟</td></tr>
+<tr><td>N</td><td>sidebar-collapse</td><td>折叠 / 收起左侧栏</td><td>关闭应用</td></tr>
+</table>
+<div class="hint">判读标准：单个图标正确率 ≥ 4/5 视为通过；三组易混图标若任一组错误率超过 1/5，需要再改图形或补 tooltip。</div>
+</body>
+</html>

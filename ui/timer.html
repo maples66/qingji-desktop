@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<title>轻记 · 计时</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="panel.css">
+<style>
+  body{background:transparent;overflow:hidden}
+  .tf{position:fixed;inset:0;background:var(--bg-paper);border:1px solid var(--line);border-radius:10px;
+      box-shadow:0 6px 22px rgba(0,0,0,.14);padding:11px 13px 9px;display:flex;flex-direction:column;gap:5px;user-select:none}
+  .tf-top{display:flex;align-items:center;gap:6px}
+  .tf-ic{width:16px;height:16px;color:var(--accent);flex:none}
+  .tf-title{flex:1;min-width:0;font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tf-state{font-size:12px;color:var(--ink-3);flex:none}
+  .tf-time{font-family:"Cascadia Code",Consolas,monospace;font-size:28px;line-height:1.15;color:var(--ink);
+           letter-spacing:0;font-variant-numeric:tabular-nums}
+  .tf-acts{display:flex;gap:6px;margin-top:auto}
+  .tf-btn{flex:1 1 0;min-width:0;height:32px;padding:0 6px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);
+          border:1px solid var(--line);background:var(--bg-paper);display:inline-flex;align-items:center;justify-content:center;
+          transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
+  .tf-btn:hover{background:var(--bg-hover);color:var(--ink);border-color:var(--line-2)}
+  .tf-btn.pause{border-color:var(--accent-soft);color:var(--accent-text);background:var(--accent-pale)}
+  .tf-btn.pause:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+  .tf-btn.stop{border-color:var(--accent-soft);color:var(--accent-text)}
+  .tf-btn.stop:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+  .tf-btn.back{color:var(--ink-3);background:transparent;border-style:dashed}
+  .tf-btn.back:hover{color:var(--ink);background:var(--bg-hover);border-color:var(--line-2)}
+  [data-theme="dark"] .tf{box-shadow:0 6px 22px rgba(0,0,0,.4)}
+  /* 悬浮窗很小：确认框用紧凑版，避免按钮被裁掉 */
+  .qw-ask-card{width:240px;padding:11px 13px;border-radius:8px}
+  .qw-ask-title{font-size:13px;margin-bottom:4px}
+  .qw-ask-desc{font-size:12px;line-height:1.6}
+  .qw-ask-act{margin-top:10px;gap:8px}
+  .qw-ask-act .btn-mini{font-size:12px;padding:5px 10px}
+</style>
+</head>
+<body>
+<div class="tf" id="tf" data-tauri-drag-region="true">
+  <div class="tf-top" data-tauri-drag-region="true">
+    <i class="ic ic-timer tf-ic" aria-hidden="true"></i>
+    <span class="tf-title" id="tfTitle">正在计时…</span>
+    <span class="tf-state" id="tfState"></span>
+  </div>
+  <div class="tf-time" id="tfTime" data-tauri-drag-region="true">00:00:00</div>
+  <div class="tf-acts">
+    <button class="tf-btn pause" id="tfToggle">暂停</button>
+    <button class="tf-btn stop" id="tfStop">结束</button>
+    <button class="tf-btn back" id="tfBack">返回</button>
+  </div>
+</div>
+<script src="bridge.js"></script>
+<script src="data.js"></script>
+<script src="widget.js"></script>
+<script src="timer.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+# ── 依赖与构建缓存（可重新生成，不入库）──
+node_modules/
+src-tauri/target/
+
+# ── 工具 / 云端遗留缓存（本机保留，按要求不上传）──
+.build-tmp/
+.qoder-input-files/
+.qoder-input-images/
+
+# ── 交付二进制：源码与文档入库，构建产物走 GitHub Releases ──
+release/*.exe
+release/*.zip
+release/*.msi
+release/*.7z
+
+# ── 临时与系统文件 ──
+*.log
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store

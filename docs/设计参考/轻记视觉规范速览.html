@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>轻记 QingJi · 视觉规范速览</title>
+<link rel="stylesheet" href="ui/base.css">
+<style>
+  body{background:var(--bg-app);overflow:auto;padding:0}
+  .wrap{max-width:1120px;margin:0 auto;padding:40px 32px 80px}
+  h1{font-size:26px;font-weight:600;margin:0 0 6px}
+  h2{font-size:17px;font-weight:600;margin:44px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:13px;font-weight:600;color:var(--ink-2);margin:22px 0 10px;letter-spacing:.04em}
+  p.lead{color:var(--ink-2);font-size:13.5px;margin:0 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--bg-side);font-weight:600;color:var(--ink);font-size:12px}
+  tr:last-child td{border-bottom:0}
+  td.mono,th.mono{font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px;letter-spacing:0}
+  .sw{display:flex;align-items:center;gap:9px}
+  .chip{width:26px;height:26px;border-radius:5px;border:1px solid rgba(0,0,0,.12);flex:none}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:10px}
+  .sw-card{background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:11px 12px}
+  .sw-card b{font-size:12px;display:block;margin-bottom:5px}
+  .sw-card span{font-size:11px;color:var(--ink-3);font-family:"Cascadia Code",Consolas,monospace}
+  .ico-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:9px}
+  .ico-card{background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:13px 6px;text-align:center}
+  .ico-card .ic{width:26px;height:26px;color:var(--ink)}
+  .ico-card b{display:block;font-size:10.5px;color:var(--ink-3);margin-top:8px;font-weight:400;word-break:break-all}
+  .wf{background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .wf-title{font-size:12px;color:var(--ink-3);margin-bottom:12px}
+  .mock{border:1px solid var(--line-2);border-radius:8px;overflow:hidden;font-size:11px}
+  .m-title{height:34px;background:var(--tb-bg);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px;padding:0 11px}
+  .m-title .ic{width:14px;height:14px;color:var(--accent)}
+  .m-body{display:flex;height:190px}
+  .m-side{width:118px;background:var(--bg-side);border-right:1px solid var(--line);padding:9px 8px;display:flex;flex-direction:column;gap:5px}
+  .m-side .r{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;color:var(--ink-2)}
+  .m-side .r.on{background:var(--bg-paper);color:var(--ink);font-weight:600}
+  .m-side .r .ic{width:13px;height:13px}
+  .m-list{width:158px;background:var(--bg-app);border-right:1px solid var(--line);padding:8px}
+  .m-card{background:var(--bg-paper);border:1px solid var(--line-soft);border-radius:6px;padding:9px;margin-bottom:6px;box-shadow:0 2px 6px rgba(0,0,0,.03)}
+  .m-ed{flex:1;background:var(--bg-paper);padding:12px 16px}
+  .demo-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+  .note{font-size:11.5px;color:var(--ink-3);margin-top:8px}
+  code{font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px;background:var(--bg-app);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+  .dark-demo{background:#1D1B18;padding:20px;border-radius:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>轻记 QingJi · 视觉规范速览</h1>
+  <p class="lead">配合《轻记软件设计文档.md》阅读：色板、字号阶梯、图标总览、三窗口线框与组件样例，全部取自当前代码（v0.6.0）。</p>
+
+  <h2>1 · 色彩令牌</h2>
+  <h3>浅色主题（默认）</h3>
+  <div class="grid" id="sw-light"></div>
+  <h3>深色主题</h3>
+  <div class="dark-demo"><div class="grid" id="sw-dark"></div></div>
+
+  <h2>2 · 字号阶梯</h2>
+  <table>
+    <tr><th>层级</th><th>字号 / 字重</th><th>颜色</th><th>典型位置</th></tr>
+    <tr><td>页面标题</td><td class="mono">22px / 600</td><td class="mono">--ink</td><td>编辑区备忘标题</td></tr>
+    <tr><td>区块标题</td><td class="mono">15px / 600</td><td class="mono">--ink</td><td>列表区标题、弹窗标题</td></tr>
+    <tr><td>列表项标题</td><td class="mono">14.5px / 500</td><td class="mono">--ink</td><td>主界面列表卡片</td></tr>
+    <tr><td>正文</td><td class="mono">15px / 400 · 行高 2.1</td><td class="mono">--ink-body #2C2C2C</td><td>编辑区正文</td></tr>
+    <tr><td>列表预览</td><td class="mono">13px / 400 · 行高 1.6</td><td class="mono">--ink-body</td><td>卡片第二行摘要</td></tr>
+    <tr><td>侧栏导航</td><td class="mono">14px / 400（选中 600）</td><td class="mono">--ink-2 / --ink</td><td>全部备忘 / 收藏 / 周期</td></tr>
+    <tr><td>辅助信息</td><td class="mono">12px 等宽</td><td class="mono">--ink-3 #7A756C</td><td>时间、分类、倒计时</td></tr>
+    <tr><td>徽标 / 胶囊</td><td class="mono">11px</td><td class="mono">--ink-3</td><td>数量徽标、分类小胶囊</td></tr>
+    <tr><td>极淡</td><td class="mono">--ink-faint #A9A59D</td><td class="mono">占位符、未勾选方框</td><td>--</td></tr>
+  </table>
+
+  <h2>3 · 图标总览（34 个 · 18–20px 渲染 · stroke-width 1.6）</h2>
+  <div class="ico-grid" id="icons"></div>
+
+  <h2>4 · 窗口线框</h2>
+  <h3>主窗口（三栏）</h3>
+  <div class="wf">
+    <div class="wf-title">1120 × 700 · 标题栏 46px · 侧栏 210px · 列表 290px · 编辑区自适应</div>
+    <div class="mock">
+      <div class="m-title">
+        <i class="ic ic-logo"></i><b>轻记</b><span style="color:var(--ink-2)">备忘录 · 常驻托盘</span>
+        <span style="margin-left:12px;display:inline-flex;align-items:center;gap:5px;height:18px;padding:0 8px;border-radius:99px;background:var(--accent-pale);color:var(--accent-text);font-size:10.5px">距下班 02:13:45</span>
+        <span style="margin-left:auto;color:var(--ink-2)">钉屏 · 悬浮窗 · ⚙ · ◐ · — ▢ ✕</span>
+      </div>
+      <div class="m-body">
+        <div class="m-side">
+          <div class="r"><i class="ic ic-search"></i>搜索备忘</div>
+          <div class="r"><i class="ic ic-add"></i>新建备忘</div>
+          <div class="r on"><i class="ic ic-nav-all"></i>全部备忘<span style="margin-left:auto;font-size:10px">4</span></div>
+          <div class="r"><i class="ic ic-nav-favorite"></i>收藏</div>
+          <div class="r"><i class="ic ic-nav-repeat"></i>周期</div>
+          <div class="r"><i class="ic ic-nav-trash"></i>回收站</div>
+          <div style="font-size:9.5px;color:var(--ink-3);margin:8px 0 2px">分类</div>
+          <div class="r"><span style="width:13px;text-align:center">工</span>工作</div>
+          <div class="r"><span style="width:13px;text-align:center">生</span>生活</div>
+          <div class="r" style="margin-top:auto"><i class="ic ic-help"></i>快捷键</div>
+        </div>
+        <div class="m-list">
+          <div style="font-weight:600;font-size:12px;margin-bottom:6px">全部备忘</div>
+          <div class="m-card">
+            <div style="display:flex;gap:6px;align-items:center"><i class="ic ic-checkbox" style="width:12px;height:12px;color:var(--ink-faint)"></i><b style="font-size:12px">买菜清单</b><span style="margin-left:auto;font-size:9.5px;padding:0 5px;border-radius:9px;background:var(--bg-badge);color:var(--ink-3)">生活</span></div>
+            <div style="color:var(--ink-body);font-size:10.5px;margin-top:5px;opacity:.8">西红柿、鸡蛋、西兰花…</div>
+            <div style="font-size:9.5px;color:var(--ink-3);margin-top:5px;font-family:Consolas,monospace">11月26日 02:32 · 截止 2天后</div>
+          </div>
+          <div class="m-card" style="box-shadow:none;border-color:transparent;background:transparent">
+            <div style="display:flex;gap:6px;align-items:center"><i class="ic ic-checkbox" style="width:12px;height:12px;color:var(--ink-faint)"></i><span style="font-size:12px">周会要点</span><span style="margin-left:auto;display:inline-flex;align-items:center;gap:3px;padding:0 5px;height:15px;border-radius:9px;background:var(--bg-badge);color:var(--ink-3);font-size:9.5px"><i class="ic ic-timer" style="width:9px;height:9px"></i>01:02:05</span></div>
+          </div>
+        </div>
+        <div class="m-ed">
+          <div style="display:flex;align-items:center"><span style="font-size:10px;color:var(--ink-2)">更新于 02:32 · 创建于 11月26日</span>
+            <span style="margin-left:auto;display:flex;gap:4px"><i class="ic ic-checkbox" style="width:15px;height:15px;color:var(--ink-2)"></i><i class="ic ic-pin" style="width:15px;height:15px;color:var(--ink-2)"></i><i class="ic ic-star" style="width:15px;height:15px;color:var(--ink-2)"></i><i class="ic ic-trash" style="width:15px;height:15px;color:var(--ink-2)"></i></span></div>
+          <div style="font-size:15px;font-weight:600;margin-top:9px;padding-bottom:7px;border-bottom:1px solid var(--line)">买菜清单</div>
+          <div style="display:flex;gap:10px;margin-top:9px;font-size:11px;color:var(--ink-2)"><span style="display:inline-flex;align-items:center;gap:4px"><i class="ic ic-bell" style="width:12px;height:12px;color:var(--ink-3)"></i>提醒 · 不重复</span><span style="display:inline-flex;align-items:center;gap:4px"><i class="ic ic-timer" style="width:12px;height:12px;color:var(--ink-3)"></i>计时器</span></div>
+          <div style="font-size:12px;color:var(--ink-body);margin-top:10px;line-height:1.9">- 西红柿<br>- 鸡蛋<br>- 西兰花</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>悬浮窗（三态）</h3>
+  <div class="wf">
+    <div class="wf-title">peek 62×104 半露把手 → card 318×344 悬停卡片 → panel 408×620 备忘面板</div>
+    <div class="demo-row">
+      <div class="mock" style="width:150px;background:var(--bg-app)">
+        <div style="height:150px;position:relative">
+          <div style="position:absolute;right:0;top:50%;transform:translateY(-50%);width:34px;height:72px;border-radius:6px 0 0 6px;border:1px solid var(--line);border-right:0;background:var(--bg-paper);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px">
+            <i class="ic ic-logo" style="width:14px;height:14px;color:var(--accent)"></i>
+            <span style="font-size:9px;background:var(--bg-hover);border-radius:99px;padding:0 5px;color:var(--ink-2)">3</span>
+          </div>
+        </div>
+      </div>
+      <div class="mock" style="width:250px;background:var(--bg-app)">
+        <div style="padding:12px">
+          <div style="display:flex;align-items:center;margin-bottom:7px"><b style="font-size:11.5px">最近备忘</b>
+            <span style="margin-left:auto;display:flex;gap:2px"><i class="ic ic-expand" style="width:14px;height:14px;color:var(--ink-2)"></i><i class="ic ic-btn-close" style="width:14px;height:14px;color:var(--ink-2)"></i></span></div>
+          <div style="position:relative;padding:9px 7px"><i class="ic ic-checkbox" style="width:12px;height:12px;color:var(--ink-faint)"></i>
+            <div style="display:inline-block;vertical-align:top;margin-left:5px;width:150px"><b style="font-size:11.5px">买菜清单</b><div style="color:var(--ink-2);font-size:10.5px">西红柿、鸡蛋…</div></div>
+            <div style="position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid #EFEFEF"></div>
+          </div>
+          <div style="position:relative;padding:9px 7px"><i class="ic ic-checkbox" style="width:12px;height:12px;color:var(--ink-faint)"></i>
+            <div style="display:inline-block;vertical-align:top;margin-left:5px;width:150px"><b style="font-size:11.5px">周会要点</b><div style="color:var(--ink-2);font-size:10.5px">钉屏与悬浮窗互斥…</div></div>
+          </div>
+          <div style="font-size:11px;color:var(--ink-2);margin-top:6px">查看我的备忘 ›</div>
+        </div>
+      </div>
+      <div class="mock" style="width:210px;background:var(--bg-app)">
+        <div style="height:170px;display:flex;flex-direction:column">
+          <div style="height:30px;background:var(--bg-app);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 9px">
+            <i class="ic ic-logo" style="width:12px;height:12px;color:var(--accent)"></i><b style="font-size:11px">轻记 · 备忘</b>
+            <span style="margin-left:auto;display:flex;gap:1px"><i class="ic ic-expand" style="width:13px;height:13px;color:var(--ink-2)"></i><i class="ic ic-btn-close" style="width:13px;height:13px;color:var(--ink-2)"></i></span></div>
+          <div style="flex:1;padding:7px 9px;color:var(--ink-3);font-size:10.5px">备忘列表…</div>
+          <div style="border-top:1px solid var(--line);padding:7px 9px"><div style="background:var(--bg-input);border-radius:6px;padding:6px 8px;color:var(--ink-3);font-size:10.5px">输入内容，回车速记</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>钉屏便签</h3>
+  <div class="wf">
+    <div class="wf-title">340×430 · 静止透明度 0.3 · 悬停/输入恢复 1.0 · 仅桌面显示</div>
+    <div class="mock" style="width:300px">
+      <div style="height:150px;display:flex;flex-direction:column">
+        <div style="height:32px;background:var(--bg-app);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 10px">
+          <i class="ic ic-logo" style="width:12px;height:12px;color:var(--accent)"></i><b style="font-size:11px">轻记</b>
+          <span style="font-size:9.5px;color:var(--ink-3);font-family:Consolas,monospace">3 条</span>
+          <span style="margin-left:auto;display:flex;gap:2px"><i class="ic ic-opacity" style="width:13px;height:13px;color:var(--ink-2)"></i><i class="ic ic-expand" style="width:13px;height:13px;color:var(--ink-2)"></i><i class="ic ic-pin" style="width:13px;height:13px;color:var(--ink-2)"></i><i class="ic ic-btn-close" style="width:13px;height:13px;color:var(--ink-2)"></i></span></div>
+        <div style="flex:1;padding:8px 10px">
+          <div style="position:relative;padding:8px 0"><i class="ic ic-checkbox" style="width:12px;height:12px;color:var(--ink-faint)"></i>
+            <div style="display:inline-block;vertical-align:top;margin-left:5px;width:200px"><b style="font-size:11.5px">买菜清单</b><div style="color:var(--ink-body);font-size:10.5px">西红柿、鸡蛋…</div><div style="color:var(--ink-3);font-size:9.5px;font-family:Consolas,monospace;margin-top:3px">11月26日 · 生活</div></div>
+            <div style="position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid #EFEFEF"></div></div>
+        </div>
+        <div style="border-top:1px solid var(--line);padding:7px 10px"><div style="background:var(--bg-input);border-radius:6px;padding:6px 8px;color:var(--ink-3);font-size:10.5px">回车速记一条备忘</div></div>
+      </div>
+    </div>
+  </div>
+
+  <h2>5 · 组件样例</h2>
+  <div class="wf">
+    <div class="demo-row">
+      <button class="btn-mini">次要按钮</button>
+      <button class="btn-primary">主按钮</button>
+      <button class="btn-mini btn-danger">危险按钮</button>
+      <span class="tm-chip on"><i class="ic ic-timer"></i>02:19</span>
+      <span class="tm-chip"><i class="ic ic-timer"></i>01:02:05</span>
+      <span class="ni-cat-tag" style="font-size:11px;color:var(--ink-3);background:var(--bg-badge);border-radius:10px;padding:1px 7px">生活</span>
+      <span class="nav-count" style="font-size:11px;color:var(--ink-3);background:var(--bg-badge);border-radius:10px;padding:1px 6px;min-width:18px;text-align:center">4</span>
+      <span style="display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 11px;border-radius:99px;background:var(--bg-badge);color:var(--ink-2);font-size:11.5px">距上班 <span style="font-family:Consolas,monospace;font-size:12.5px;color:var(--ink)">01:23:45</span></span>
+      <span style="display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 11px;border-radius:99px;background:var(--accent-pale);color:var(--accent-text);font-size:11.5px">距下班 <span style="font-family:Consolas,monospace;font-size:12.5px">02:13:45</span></span>
+    </div>
+    <p class="note">计时标签：运行态用陶土淡底，已结束为中性灰；等宽 tabular 数字避免秒级跳动时宽度抖动。</p>
+  </div>
+</div>
+<script>
+const LIGHT=[['--bg-app','#F2F0EC','主背景 · 列表区'],['--bg-paper','#FFFFFF','纸面 · 编辑区/卡片'],['--bg-side','#EEECE8','侧栏/标题栏'],['--bg-hover','#E9E6E0','悬停底'],['--bg-press','#E2DED6','按下/徽标'],['--bg-input','#F0EFEA','输入框底（无边框）'],['--bg-badge','#EBE9E4','徽标/胶囊底'],['--ink','#1A1A1A','标题深墨'],['--ink-body','#2C2C2C','正文'],['--ink-2','#5A564E','中墨 · 图标/次级'],['--ink-3','#7A756C','辅助信息'],['--ink-faint','#A9A59D','极淡 · 占位符'],['--line','#E0DDD6','分割线'],['--line-soft','#E7E3DC','选中卡片边框'],['--line-2','#CDC8BE','强分割/焦点环'],['--accent','#B2563A','陶土红主强调'],['--accent-ink','#8F422C','强调深色'],['--accent-soft','#F3E5DF','强调淡底'],['--accent-star','#D9534F','收藏实心星'],['--accent-pale','rgba(178,86,58,.13)','运行态胶囊底'],['--accent-text','#8F422C','强调态文字']];
+const DARK=[['--bg-app','#1D1B18','主背景'],['--bg-paper','#2A2823','纸面'],['--bg-side','#23211D','侧栏/标题栏'],['--bg-hover','#302D27','悬停底'],['--bg-press','#38342D','按下/徽标'],['--bg-input','#211F1B','输入框底'],['--bg-badge','#2E2B26','徽标/胶囊底'],['--ink','#EFEBE2','标题'],['--ink-body','#DED9CF','正文'],['--ink-2','#B4AEA3','中墨'],['--ink-3','#918B81','辅助信息'],['--ink-faint','#6E6960','极淡'],['--line','#3B382F','分割线'],['--line-soft','#423E35','选中边框'],['--line-2','#484439','强分割'],['--accent','#C9714F','陶土红'],['--accent-ink','#D68A69','强调深色'],['--accent-soft','#3A2E28','强调淡底'],['--accent-star','#E0645F','收藏实心星'],['--accent-pale','rgba(201,113,79,.18)','运行态胶囊底'],['--accent-text','#D68A69','强调态文字']];
+function fill(id,arr,dark){const host=document.getElementById(id);arr.forEach(([n,v,u])=>{const d=document.createElement('div');d.className='sw-card';d.innerHTML='<div class="sw"><span class="chip" style="background:'+v+'"></span><span><b style="color:'+(dark?'#EFEBE2':'#1A1A1A')+'">'+u+'</b><br><span>'+n+' '+v+'</span></span></div>';host.appendChild(d);});}
+fill('sw-light',LIGHT,false);fill('sw-dark',DARK,true);
+const ICONS=["logo-mark","btn-stick","btn-dock","btn-settings","btn-theme","btn-minimize","btn-maximize","btn-restore","btn-close","search","nav-all","nav-favorite","nav-repeat","nav-trash","add","sidebar-collapse","sidebar-expand","help","export","import","checkbox","checkbox-checked","pin","star","star-fill","trash","restore","bell","expand-to-main","opacity","folder","backup","edit","timer"];
+const g=document.getElementById('icons');ICONS.forEach(n=>{const d=document.createElement('div');d.className='ico-card';d.innerHTML='<i class="ic ic-'+n+'"></i><b>'+n+'</b>';g.appendChild(d);});
+</script>
+</body>
+</html>

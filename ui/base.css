@@ -1,0 +1,263 @@
+/* 轻记 · 设计基础（安静·克制·像一张有质感的纸） */
+:root{
+  /* 色彩：暖灰背景 / 纯白纸面 / 深墨文本 / 暖灰辅助 / 单一低饱和强调色 */
+  --bg-app:#F2F0EC;      /* 主背景：暖灰 */
+  --bg-paper:#FFFFFF;    /* 内容纸面：纯白 */
+  --bg-side:#EEECE8;     /* 侧栏：稍深的暖灰，与纸面拉开层级 */
+  --bg-hover:#E9E6E0;    /* hover：清晰可辨 */
+  --bg-press:#E2DED6;    /* 按下/更深一档 */
+  --bg-input:#F0EFEA;    /* 输入框：无边框浅灰底 */
+  --bg-search:#EBE9E4;   /* 搜索框底 */
+  --bg-badge:#E7E3DC;    /* 数字徽标/胶囊：与侧栏底色拉开一档 */
+  --tb-bg:#EEECE8;
+  --ink:#1A1A1A;         /* 深墨：标题 */
+  --ink-body:#2C2C2C;    /* 正文 */
+  --ink-2:#5A564E;       /* 中墨：图标、次级文本、侧栏未选中 */
+  --ink-3:#6F6A61;       /* 暖灰辅助：时间 / 分类等（较原值加深以保对比） */
+  --ink-faint:#8A857C;   /* 仅用于图标 / 装饰（对白底 3.2:1）；文字请用 --ink-3（4.7:1） */
+  --line:#E0DDD6;        /* 分隔线 */
+  --line-soft:#E7E3DC;   /* 选中卡片极淡边框 */
+  --line-2:#CDC8BE;
+  --accent:#B2563A;      /* 陶土红（面积 ≤3%） */
+  --accent-ink:#8F422C;
+  --accent-soft:#F3E5DF; /* 强调淡底，仅勾选等极小面积 */
+  --accent-star:#C08A4E; /* 收藏实心星：暖琥珀（收藏非危险语义，避免与删除冲突） */
+  --accent-pale:rgba(178,86,58,.13); /* 陶土淡底：计数胶囊等 */
+  --accent-text:#8F422C; /* 陶土深字 */
+  --danger:#A8412B;      /* 语义危险色：仅用于不可逆/破坏性操作 */
+  --shadow:none;         /* 去重阴影 */
+  --radius:6px; --radius-sm:4px;
+  /* 动效时长分级 */
+  --t-fast:140ms;   /* hover / press */
+  --t-modal:160ms;  /* 弹窗 */
+  --t-panel:200ms;  /* 浮窗展开 */
+  /* 兼容旧变量名（不再用于高饱和呈现） */
+  --blue:#B2563A; --blue-deep:#8F422C; --blue-soft:#F3E5DF;
+  --c-amber:#B2563A; --c-mint:#8C9B84; --c-rose:#D9534F; --c-violet:#5A564E; --c-sky:#7A756C;
+}
+[data-theme="dark"]{
+  --bg-app:#1D1B18; --bg-paper:#2A2823; --bg-side:#23211D; --bg-hover:#302D27; --bg-press:#38342D;
+  --tb-bg:#23211D;
+  --ink:#EFEBE2; --ink-body:#DED9CF; --ink-2:#BEB8AC; --ink-3:#ADA79B; --ink-faint:#8B857A;
+  --line:#3B382F; --line-2:#484439; --line-soft:#423E35;
+  --bg-input:#211F1B; --bg-search:#272520; --bg-badge:#3A362F;
+  --accent:#C9714F; --accent-ink:#D68A69; --accent-soft:#3A2E28;
+  --accent-pale:rgba(201,113,79,.18); --accent-text:#D68A69;
+  --accent-star:#D2A05F;
+  --danger:#D9705A;
+  --blue:#C9714F; --blue-deep:#D68A69; --blue-soft:#3A2E28;
+  --c-amber:#C9714F; --c-mint:#8C9B84; --c-rose:#C9714F; --c-violet:#B4AEA3; --c-sky:#B4AEA3;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;color:var(--ink);background:var(--bg-app);overflow:hidden;
+  line-height:1.8;letter-spacing:0;
+  /* 500 字重基线：Segoe UI Variable / Segoe UI 有半粗，Microsoft YaHei UI 没有；
+     关闭字重合成后由浏览器就近取 400 / 600，三套回退字体下粗细层级保持一致，不出现伪粗体 */
+  font-synthesis-weight:none;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;letter-spacing:inherit}
+input,textarea{font:inherit;color:inherit;background:none;border:0;outline:none;letter-spacing:inherit}
+::selection{background:var(--accent-soft);color:var(--ink)}
+/* 滚动条：极细、半透明、圆角，隐藏原生箭头 */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#DCD9D2;border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:#C2BDB5}
+::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-corner{background:transparent}
+[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#4A463F}
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover{background:#5A564E}
+:focus-visible{outline:1.5px solid var(--line-2);outline-offset:1px;border-radius:var(--radius-sm)}
+/* 文本输入聚焦不画红框：改用极淡的中性描边 / 底部强调线 */
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
+[hidden]{display:none!important}
+kbd,.mono{font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
+
+/* 通用按钮：克制、无大色块；文字类按钮补一圈淡边框，让用户看得出这里可以点 */
+.btn-mini{padding:5px 12px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);background:var(--bg-paper);border:1px solid var(--line);transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
+.btn-mini:hover{color:var(--ink);background:var(--bg-hover);border-color:var(--line-2)}
+.btn-danger{color:var(--danger);border-color:var(--accent-soft)}
+.btn-danger:hover{background:var(--accent-soft);color:var(--danger);border-color:var(--danger)}
+.btn-primary{padding:6px 18px;border-radius:var(--radius-sm);font-size:13px;color:#fff;background:var(--accent);transition:background var(--t-fast)}
+.btn-primary:hover{background:var(--accent-ink)}
+.btn-ghost{padding:6px 14px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);background:var(--bg-paper);border:1px solid var(--line);transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
+.btn-ghost:hover{background:var(--bg-hover);color:var(--ink);border-color:var(--line-2)}
+
+/* 弹窗 */
+.modal{position:fixed;inset:0;z-index:200;background:rgba(40,37,31,.32);display:grid;place-items:center}
+.modal-card{width:320px;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none;padding:18px 20px}
+.modal-card h3{font-size:16px;font-weight:600;margin-bottom:12px;letter-spacing:0}
+.modal-card input{width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-app);padding:7px 10px;font-size:13px;color:var(--ink)}
+.modal-card input:focus{border-color:var(--line-2)}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+/* 提示 */
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,10px);z-index:220;max-width:80%;
+  background:var(--ink);color:var(--bg-paper);font-size:13px;padding:9px 18px;border-radius:var(--radius);
+  box-shadow:none;opacity:0;pointer-events:none;transition:opacity var(--t-modal),transform var(--t-modal);
+  display:flex;align-items:center;gap:14px;white-space:nowrap;
+}
+.toast.show{opacity:.94;transform:translate(-50%,0)}
+.toast.err{background:var(--danger)}
+.toast-act{pointer-events:auto;color:#fff;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;border:0;background:none;cursor:pointer;flex:none}
+
+.save-state::before{content:"● ";color:var(--ink-3)}
+.save-state.typing::before{color:var(--accent)}
+.save-state.err{color:var(--danger)}
+.save-state.err::before{color:var(--danger)}
+
+/* ── 图标系统：SVG 以 mask 呈现，随 currentColor 主题着色 ── */
+.ic{display:inline-block;width:1em;height:1em;flex:none;background-color:currentColor;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;
+  -webkit-mask-size:contain;mask-size:contain;vertical-align:-.125em}
+/* 品牌 logo 用彩色成品图（与桌面/任务栏图标一致），不走 currentColor 蒙版 */
+.ic-logo{-webkit-mask:none;mask:none;background-color:transparent;
+  background-image:url(icons/logo.png);background-repeat:no-repeat;background-position:center;background-size:contain}
+.ic-add{-webkit-mask-image:url(icons/add.svg);mask-image:url(icons/add.svg)}
+.ic-backup{-webkit-mask-image:url(icons/backup.svg);mask-image:url(icons/backup.svg)}
+.ic-bell{-webkit-mask-image:url(icons/bell.svg);mask-image:url(icons/bell.svg)}
+.ic-btn-close{-webkit-mask-image:url(icons/btn-close.svg);mask-image:url(icons/btn-close.svg)}
+.ic-btn-minimize{-webkit-mask-image:url(icons/btn-minimize.svg);mask-image:url(icons/btn-minimize.svg)}
+.ic-btn-dock{-webkit-mask-image:url(icons/btn-dock.svg);mask-image:url(icons/btn-dock.svg)}
+.ic-btn-maximize{-webkit-mask-image:url(icons/btn-maximize.svg);mask-image:url(icons/btn-maximize.svg)}
+.ic-btn-restore{-webkit-mask-image:url(icons/btn-restore.svg);mask-image:url(icons/btn-restore.svg)}
+.ic-btn-settings{-webkit-mask-image:url(icons/btn-settings.svg);mask-image:url(icons/btn-settings.svg)}
+.ic-btn-stick{-webkit-mask-image:url(icons/btn-stick.svg);mask-image:url(icons/btn-stick.svg)}
+.ic-btn-theme{-webkit-mask-image:url(icons/btn-theme.svg);mask-image:url(icons/btn-theme.svg)}
+.ic-checkbox{-webkit-mask-image:url(icons/checkbox.svg);mask-image:url(icons/checkbox.svg)}
+.ic-checkbox-checked{-webkit-mask-image:url(icons/checkbox-checked.svg);mask-image:url(icons/checkbox-checked.svg)}
+.ic-expand{-webkit-mask-image:url(icons/expand-to-main.svg);mask-image:url(icons/expand-to-main.svg)}
+.ic-export{-webkit-mask-image:url(icons/export.svg);mask-image:url(icons/export.svg)}
+.ic-timer{-webkit-mask-image:url(icons/timer.svg);mask-image:url(icons/timer.svg)}
+.ic-edit{-webkit-mask-image:url(icons/edit.svg);mask-image:url(icons/edit.svg)}
+.ic-folder{-webkit-mask-image:url(icons/folder.svg);mask-image:url(icons/folder.svg)}
+.ic-help{-webkit-mask-image:url(icons/help.svg);mask-image:url(icons/help.svg)}
+.ic-import{-webkit-mask-image:url(icons/import.svg);mask-image:url(icons/import.svg)}
+.ic-nav-all{-webkit-mask-image:url(icons/nav-all.svg);mask-image:url(icons/nav-all.svg)}
+.ic-nav-favorite{-webkit-mask-image:url(icons/nav-favorite.svg);mask-image:url(icons/nav-favorite.svg)}
+.ic-nav-repeat{-webkit-mask-image:url(icons/nav-repeat.svg);mask-image:url(icons/nav-repeat.svg)}
+.ic-nav-trash{-webkit-mask-image:url(icons/nav-trash.svg);mask-image:url(icons/nav-trash.svg)}
+.ic-opacity{-webkit-mask-image:url(icons/opacity.svg);mask-image:url(icons/opacity.svg)}
+.ic-pin{-webkit-mask-image:url(icons/pin.svg);mask-image:url(icons/pin.svg)}
+.ic-lock{-webkit-mask-image:url(icons/lock.svg);mask-image:url(icons/lock.svg)}
+.ic-play{-webkit-mask-image:url(icons/play.svg);mask-image:url(icons/play.svg)}
+.ic-pause{-webkit-mask-image:url(icons/pause.svg);mask-image:url(icons/pause.svg)}
+.ic-stop{-webkit-mask-image:url(icons/stop.svg);mask-image:url(icons/stop.svg)}
+.ic-float{-webkit-mask-image:url(icons/float.svg);mask-image:url(icons/float.svg)}
+.ic-more{-webkit-mask-image:url(icons/more.svg);mask-image:url(icons/more.svg)}
+.ic-sort{-webkit-mask-image:url(icons/sort.svg);mask-image:url(icons/sort.svg)}
+.ic-restore{-webkit-mask-image:url(icons/restore.svg);mask-image:url(icons/restore.svg)}
+.ic-search{-webkit-mask-image:url(icons/search.svg);mask-image:url(icons/search.svg)}
+.ic-side-collapse{-webkit-mask-image:url(icons/sidebar-collapse.svg);mask-image:url(icons/sidebar-collapse.svg)}
+.ic-side-expand{-webkit-mask-image:url(icons/sidebar-expand.svg);mask-image:url(icons/sidebar-expand.svg)}
+.ic-star{-webkit-mask-image:url(icons/star.svg);mask-image:url(icons/star.svg)}
+.ic-star-fill{-webkit-mask-image:url(icons/star-fill.svg);mask-image:url(icons/star-fill.svg)}
+.ic-trash{-webkit-mask-image:url(icons/trash.svg);mask-image:url(icons/trash.svg)}
+
+/* 图标在各上下文的尺寸：整体放大到 18–20px，线条更饱满 */
+.tb-glyph .ic{width:34px;height:34px}
+.tb-win .ic{width:18px;height:18px}
+.tb-flag .ic,.tb-dock .ic{width:16px;height:16px}
+.nav-ic{width:18px;height:18px}
+.side-search .ic{width:17px;height:17px;color:var(--ink-3)}
+.side-toggle .ic{width:18px;height:18px}
+.btn-mini .ic{width:15px;height:15px;vertical-align:-2px}
+.rem-chip .ic{width:15px;height:15px}
+.editor-empty-glyph .ic{width:40px;height:40px}
+.ni-mark .ic{width:13px;height:13px;margin-left:3px;vertical-align:-1px}
+.pl-t .ic,.pi-t .ic,.rtime .ic{width:14px;height:14px;margin-left:3px;vertical-align:-2px}
+.g-glyph .ic{width:26px;height:26px}
+.ph-g .ic{width:24px;height:24px}
+.ph-x .ic,.ch-ic .ic{width:18px;height:18px}
+.sh-btn .ic{width:18px;height:18px}
+
+/* 占位符：稍加深，弱化注释感 */
+::placeholder{color:var(--ink-3);opacity:1}
+
+/* ── 班次倒计时（主界面 / 悬浮窗 / 钉屏通用） ── */
+.wclock-host{position:relative;display:inline-flex;flex:none}
+.tb-clock{margin-left:14px}
+.ph-clock{margin-left:12px}
+.sh-clock{margin-left:10px}
+.wclock{display:inline-flex;align-items:center;gap:7px;height:24px;padding:0 11px;border-radius:99px;background:var(--bg-badge);color:var(--ink-2);font-size:12px;letter-spacing:.3px;white-space:nowrap}
+.wclock:hover{background:var(--bg-hover);color:var(--ink)}
+.wclock .wc-state{font-size:12px}
+.wclock .wc-hms{font-family:"Cascadia Code",Consolas,monospace;font-size:13px;letter-spacing:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.wclock.is-work{background:var(--accent-pale);color:var(--accent-text)}
+.wclock.is-work .wc-hms{color:var(--accent-text)}
+.wc-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:80;width:190px;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px}
+.wc-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);margin-bottom:8px}
+.wc-row label{width:30px;flex:none}
+.wc-row input{flex:1;min-width:0;font-size:13px;color:var(--ink);background:var(--bg-input);border:1px solid transparent;border-radius:var(--radius-sm);padding:5px 8px}
+.wc-row input:focus{outline:none;border-color:var(--line-2)}
+.wc-pop-act{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── 计时器 / 提醒 ── */
+.tm-chip{display:inline-flex;align-items:center;gap:3px;flex:none;margin-left:6px;padding:0 6px;height:18px;border-radius:9px;font-size:12px;color:var(--ink-3);background:var(--bg-badge);font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:1px}
+.tm-chip .ic{width:11px;height:11px}
+.tm-chip.on{color:var(--accent-text);background:var(--accent-pale)}
+/* 运行态不仅靠颜色：加一个呼吸指示点 */
+.tm-chip.on::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;animation:tmPulse 1.6s ease-in-out infinite}
+@keyframes tmPulse{0%,100%{opacity:.3}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.tm-chip.on::before{animation:none;opacity:1}}
+.ed-timer{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-app)}
+.ed-timer .tm-time{font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:0;min-width:64px}
+.tm-btn{padding:4px 11px;border-radius:var(--radius-sm);font-size:12px;color:var(--ink-2);border:1px solid var(--line);background:var(--bg-paper)}
+.tm-btn:hover{background:var(--bg-hover);color:var(--ink)}
+.tm-clear{color:var(--ink-3)}
+/* 列表项里的计时按钮（启用了计时器的备忘才出现） */
+.tm-start{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;flex:none;
+          margin-left:6px;border-radius:var(--radius-sm);border:1px solid transparent;background:var(--bg-badge);
+          color:var(--ink-2);vertical-align:1px;transition:color var(--t-fast),background var(--t-fast)}
+.tm-start .ic{width:12px;height:12px}
+.tm-start:hover{background:var(--accent-pale);color:var(--accent-text)}
+/* 计时控件组：HH:MM:SS + 开始 / 暂停 / 结束 / 悬浮窗 */
+.tm-ctl{display:inline-flex;align-items:center;gap:4px;flex:none;margin-left:0;vertical-align:1px;
+        padding:2px 6px;border-radius:var(--radius-sm);background:var(--bg-badge)}
+.tm-hm{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--ink-2);letter-spacing:0;
+       font-variant-numeric:tabular-nums;white-space:nowrap}
+.tm-hm.on{color:var(--accent-text);font-weight:600}
+.tm-ib{width:20px;height:20px;flex:none;border-radius:3px;border:0;background:transparent;color:var(--ink-3);
+      display:inline-grid;place-items:center;transition:color var(--t-fast),background var(--t-fast)}
+.tm-ib .ic{width:13px;height:13px}
+.tm-ib:hover{background:var(--bg-press);color:var(--accent-text)}
+/* 通用确认框 */
+.qw-ask{position:fixed;inset:0;z-index:250;display:none;place-items:center;background:rgba(40,37,31,.28)}
+/* 小菜单（按钮下方的次要操作） */
+.qw-menu{position:fixed;z-index:260;min-width:132px;padding:4px;background:var(--bg-paper);
+         border:1px solid var(--line);border-radius:var(--radius);box-shadow:none}
+.qw-menu-item{display:block;width:100%;padding:7px 10px;border-radius:3px;font-size:13px;color:var(--ink-2);
+               text-align:left;white-space:nowrap;transition:color var(--t-fast),background var(--t-fast)}
+.qw-menu-item:hover{background:var(--bg-hover);color:var(--ink)}
+.qw-ask.show{display:grid}
+.qw-ask-card{width:300px;max-width:88vw;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.qw-ask-title{font-size:14px;font-weight:600;color:var(--ink);margin-bottom:6px}
+.qw-ask-desc{font-size:13px;color:var(--ink-2);line-height:1.7}
+.qw-ask-act{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+/* 频次（必选）/ 提醒（可选）的标签与开关 */
+.rem-tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:99px;font-size:12px;font-weight:400;letter-spacing:0;vertical-align:1px}
+.rem-tag.req{background:var(--accent-pale);color:var(--accent-text)}
+.rem-tag.opt{background:var(--bg-badge);color:var(--ink-3)}
+.rem-switch{margin-left:auto;vertical-align:middle}
+.rem-detail.off,.rem-notify.off{opacity:.42;pointer-events:none}
+.rem-notify{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
+.nm-btn{padding:6px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);background:transparent}
+.nm-btn:hover{border-color:var(--line-2);color:var(--ink)}
+.nm-btn.on{background:var(--accent);border-color:var(--accent);color:#fff}
+/* 应用内轻提示（任意窗口） */
+.qw-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);z-index:240;max-width:76%;padding:9px 18px;border-radius:var(--radius);background:var(--ink);color:var(--bg-paper);font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qw-toast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+.qw-toast-act{pointer-events:auto;color:var(--bg-paper);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;border:0;background:none;cursor:pointer;margin-left:12px;padding:0;white-space:nowrap}
+/* 界面提醒（弹层） */
+.qw-remind{position:fixed;inset:0;z-index:230;display:none;place-items:center;background:rgba(40,37,31,.28)}
+.qw-remind.show{display:grid}
+.qw-remind-card{width:320px;max-width:88vw;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px}
+.qw-remind-title{font-size:14px;font-weight:600;color:var(--ink);margin-bottom:8px}
+.qw-remind-body{font-size:13px;color:var(--ink-2);line-height:1.7;max-height:120px;overflow:auto}
+.qw-remind-act{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

@@ -1,0 +1,134 @@
+/* 桥接层：Tauri IPC（正式版）/ localStorage（本地调试回退） */
+(function () {
+  const T = window.__TAURI__;
+  const hasTauri = () => !!(T && T.core && T.core.invoke);
+  const KEY = "qingji.desktop.v1";
+  const CKEY = "qingji.config.v1";
+
+  async function load() {
+    try {
+      if (hasTauri()) { const raw = await T.core.invoke("data_load"); return raw ? JSON.parse(raw) : null; }
+      const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+  async function save(data, force) {
+    try {
+      if (hasTauri()) {
+        const res = await T.core.invoke("data_save", { payload: JSON.stringify(data), force: !!force });
+        try { return typeof res === "string" ? JSON.parse(res) : (res || { ok: true, conflicts: [] }); }
+        catch { return { ok: true, conflicts: [] }; }
+      }
+      localStorage.setItem(KEY, JSON.stringify(data));
+      return { ok: true, conflicts: [] };
+    } catch { return { ok: false, conflicts: [] }; }
+  }
+  async function configLoad() {
+    try {
+      if (hasTauri()) { const raw = await T.core.invoke("config_load"); return raw ? JSON.parse(raw) : null; }
+      const raw = localStorage.getItem(CKEY); return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  }
+  async function configSave(settings) {
+    try {
+      if (hasTauri()) { await T.core.invoke("config_save", { payload: JSON.stringify(settings) }); }
+      else { localStorage.setItem(CKEY, JSON.stringify(settings)); }
+      return true;
+    } catch { return false; }
+  }
+  function onChange(cb) {
+    if (hasTauri() && T.event) { T.event.listen("data-changed", e => { try { cb(JSON.parse(e.payload)); } catch {} }); }
+    else { addEventListener("storage", e => { if (e.key === KEY && e.newValue) { try { cb(JSON.parse(e.newValue)); } catch {} } }); }
+  }
+  function onConfigChanged(cb) {
+    if (hasTauri() && T.event) { T.event.listen("config-changed", e => { try { cb(JSON.parse(e.payload)); } catch {} }); }
+    else { addEventListener("storage", e => { if (e.key === CKEY && e.newValue) { try { cb(JSON.parse(e.newValue)); } catch {} } }); }
+  }
+  function onDockReinit(cb) {
+    if (hasTauri() && T.event) { T.event.listen("dock-reinit", () => cb()); }
+  }
+  function onStickShow(cb) {
+    if (hasTauri() && T.event) { T.event.listen("stick-show", () => cb()); }
+  }
+  function onModeChanged(cb) {
+    if (hasTauri() && T.event) { T.event.listen("mode-changed", e => cb(e.payload)); }
+  }
+  async function applyMode(mode) {
+    if (hasTauri()) { try { await T.core.invoke("apply_mode", { mode }); } catch {} }
+  }
+  async function dock(w, h, overflow, visible, preferPrimary) {
+    if (hasTauri()) await T.core.invoke("dock_layout", { label: "panel", w, h, overflow, visible, preferPrimary: !!preferPrimary });
+  }
+  async function winShow(label, visible) {
+    if (hasTauri()) await T.core.invoke("win_show", { label, visible });
+  }
+  async function dragWindow(label) {
+    if (hasTauri()) { try { await T.core.invoke("drag_window", { label: label || "main" }); } catch {} }
+  }
+  /* 计时悬浮窗：隐藏其它界面、浮窗置顶显示；结束时回到 origin 指定的界面 */
+  async function timerStart(id, title, origin) {
+    if (hasTauri()) { try { await T.core.invoke("timer_start", { noteId: String(id || ""), title: String(title || ""), origin: String(origin || "main") }); } catch {} }
+  }
+  async function timerEnd(origin) {
+    if (hasTauri()) { try { await T.core.invoke("timer_end", { origin: String(origin || "main") }); } catch {} }
+  }
+  /* 记录计时浮窗的位置（单独存文件，避免与主窗口的设置互相覆盖） */
+  async function timerSavePos() {
+    if (hasTauri()) { try { await T.core.invoke("timer_save_pos", {}); } catch {} }
+  }
+  function onTimerShow(cb) {
+    if (hasTauri() && T.event) { T.event.listen("timer-show", e => { try { cb(e.payload); } catch {} }); }
+  }
+  async function winGeo(label) {
+    if (hasTauri()) return T.core.invoke("win_geo", { label: label || null });
+    return JSON.stringify({});
+  }
+  async function setStickTop(onTop) {
+    if (hasTauri()) { try { await T.core.invoke("set_stick_on_top_cmd", { onTop: !!onTop }); } catch {} }
+  }
+  async function dataDir() {
+    if (hasTauri()) { try { return await T.core.invoke("data_dir"); } catch { return ""; } }
+    return "%APPDATA%\\com.qingji.desktop";
+  }
+  async function exportBackup(dir) {
+    if (hasTauri()) return T.core.invoke("export_backup", { dir });
+    throw new Error("仅桌面版支持");
+  }
+  async function exportJson(dir, filename, payload) {
+    if (hasTauri()) return T.core.invoke("export_json", { dir, filename, payload });
+    throw new Error("仅桌面版支持");
+  }
+  async function openFolder(path) {
+    if (hasTauri()) return T.core.invoke("open_folder", { path });
+  }
+  async function pickFolder() {
+    if (!hasTauri()) return null;
+    try {
+      if (T.dialog && T.dialog.open) return await T.dialog.open({ directory: true, title: "选择备份文件夹" });
+      return await T.core.invoke("plugin:dialog|open", { options: { directory: true, title: "选择备份文件夹" } });
+    } catch { return null; }
+  }
+  function onDesktopVisible(cb) {
+    if (hasTauri() && T.event) { T.event.listen("desktop-visible", e => cb(!!e.payload)); }
+  }
+  function onWinShown(cb) {
+    if (hasTauri() && T.event) { T.event.listen("win-shown", () => cb()); }
+  }
+  async function showMain() {
+    if (hasTauri()) { await T.core.invoke("show_main"); return; }
+    localStorage.setItem("qingji.openPending", "1"); /* 调试回退：主标签页自行拾取 */
+  }
+  async function notifyBalloon(title, body, noteId) {
+    if (hasTauri()) { try { await T.core.invoke("notify_balloon", { title: title || "轻记", body: body || "", noteId: noteId || null }); } catch {} }
+  }
+  async function appendLog(line) {
+    if (hasTauri()) { try { await T.core.invoke("append_log", { line: String(line || "") }); } catch {} }
+  }
+  function onOpenNote(cb) {
+    if (hasTauri() && T.event) { T.event.listen("open-note", e => { try { cb(e.payload); } catch {} }); }
+  }
+  const quit = () => hasTauri() && T.core.invoke("quit_app");
+  const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
+
+  window.hasTauri = hasTauri;
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self };
+})();
