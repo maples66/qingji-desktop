@@ -16,6 +16,8 @@ release/*.7z
 # ── 临时与系统文件 ──
 *.log
 *.tmp
+.build-probe.js
+*.probe.js
 Thumbs.db
 desktop.ini
 .DS_Store
