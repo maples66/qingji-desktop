@@ -1121,7 +1121,7 @@ function setTabHtml() {
   <div id="cloudFields" ${cloudOn ? "" : "hidden"}>
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
     <input id="cloudEmail" type="email" placeholder="目前仅支持QQ邮箱" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
-  <div class="set-row"><span>授权码<small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small><span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span></span>
+  <div class="set-row"><span>授权码<span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span><small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
     <input id="cloudSecret" type="password" placeholder="\x22 style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
   <div class="set-row"><span>同步频次<small>打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发</small></span>
     <select id="cloudInterval">${[[0, "不自动"], [1001, "打开软件时同步"], [1002, "关闭软件时同步"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -1392,7 +1392,7 @@ function bindCloudTab() {
     cloudSyncing("正在连接 imap.qq.com 测试…");
     try {
       const r = JSON.parse(await Bridge.cloudTest());
-      toast(`连接成功（${(r.folders || []).length} 个文件夹）`);
+      toast("连接成功，邮箱可用");
       const el = $("#cloudStatus");
       if (el) el.innerHTML = `<b>连接成功</b> · 云端文件夹「${esc(r.folder)}」${(r.folders || []).includes(r.folder) ? "已存在" : "（首次同步时自动创建）"}`;
     } catch (err) {
