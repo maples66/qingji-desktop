@@ -22,11 +22,14 @@
     return false;
   }
   /* 从 from（含之后）起，匹配到的下一个「发生时刻」时间戳；无则 null */
-  function nextOccurrence(n, from) {
+  /* 「完成状态刷新」用的每日时刻：设了提醒时间用 ftime；没设则按天刷新（当天 0 点），
+     保证「昨天完成的每天任务，今天打开/导入备份即恢复未完成」 */
+  const resetMinsOf = n => (n.ftime != null ? timeOf(n) : 0);
+  function nextOccurrence(n, from, mins) {
     if (!isRepeating(n.freq)) return null;
     if (from == null) from = Date.now();
-    const mins = timeOf(n), h = Math.floor(mins / 60), m = mins % 60;
-    const d = new Date(from); d.setHours(h, m, 0, 0);
+    const m = mins == null ? timeOf(n) : mins, h = Math.floor(m / 60), mm = m % 60;
+    const d = new Date(from); d.setHours(h, mm, 0, 0);
     if (d.getTime() <= from) d.setDate(d.getDate() + 1);
     for (let i = 0; i < 800; i++) {
       if (matchDay(n, d) && d.getTime() > from) return d.getTime();
@@ -35,11 +38,11 @@
     return null;
   }
   /* 到 to 为止，最近一次（<= to）匹配到的发生时刻 */
-  function currentOccurrence(n, to) {
+  function currentOccurrence(n, to, mins) {
     if (!isRepeating(n.freq)) return null;
     if (to == null) to = Date.now();
-    const mins = timeOf(n), h = Math.floor(mins / 60), m = mins % 60;
-    const d = new Date(to); d.setHours(h, m, 0, 0);
+    const m = mins == null ? timeOf(n) : mins, h = Math.floor(m / 60), mm = m % 60;
+    const d = new Date(to); d.setHours(h, mm, 0, 0);
     if (d.getTime() > to) d.setDate(d.getDate() - 1);
     for (let i = 0; i < 800; i++) {
       if (matchDay(n, d) && d.getTime() <= to) return d.getTime();
@@ -59,13 +62,15 @@
     if (dayDiff < 7) return `${dayDiff}天后 ` + hm;
     return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
   }
-  /* 是否「真正已完成」：重复任务到对应时间自动恢复未完成 */
+  /* 是否「真正已完成」：重复任务到对应刷新时刻自动恢复未完成。
+     刷新时刻：设了提醒时间＝每天该时刻；没设＝每天 0 点（跨天即恢复） */
   function effectiveDone(n, at) {
     if (!n.done) return false;
     if (!isRepeating(n.freq)) return true;
     const now = at == null ? Date.now() : at;
-    const cur = currentOccurrence(n, n.doneAt || now);
-    const next = cur != null ? nextOccurrence(n, cur) : nextOccurrence(n, now);
+    const mins = resetMinsOf(n);
+    const cur = currentOccurrence(n, n.doneAt || now, mins);
+    const next = cur != null ? nextOccurrence(n, cur, mins) : nextOccurrence(n, now, mins);
     if (next == null) return true;
     return now < next;
   }
@@ -757,7 +762,7 @@
   }
 
   window.QW = {
-    isRepeating, timeOf, matchDay, nextOccurrence, currentOccurrence, nextDue, fmtDue, fmtDeadline,
+    isRepeating, timeOf, matchDay, nextOccurrence, currentOccurrence, resetMinsOf, nextDue, fmtDue, fmtDeadline,
     effectiveDone, dueAt, freqSummary, freqLabelShort, remindOn, FREQ_LABEL, WD,
     live, undone, catName, doneBox, renderList, renderRead, quickNote, appendNote,
     summaryOf, metaLine, fmtAgo, openMenu, touchNote, bumpRev,

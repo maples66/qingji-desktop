@@ -341,8 +341,9 @@ function scheduleReset() {
   const now = Date.now();
   for (const n of liveNotes()) {
     if (!n.done || !QW.isRepeating(n.freq)) continue;
-    const cur = QW.currentOccurrence(n, n.doneAt || now);
-    const next = cur != null ? QW.nextOccurrence(n, cur) : null;
+    const mins = QW.resetMinsOf(n);
+    const cur = QW.currentOccurrence(n, n.doneAt || now, mins);
+    const next = cur != null ? QW.nextOccurrence(n, cur, mins) : null;
     if (next && next > now && next < soonest) soonest = next;
   }
   if (isFinite(soonest)) resetT = setTimeout(() => { renderAll(); }, Math.min(soonest - now + 1500, 2 ** 31 - 1));
@@ -1120,8 +1121,8 @@ function setTabHtml() {
   <div id="cloudFields" ${cloudOn ? "" : "hidden"}>
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
     <input id="cloudEmail" type="email" placeholder="目前仅支持QQ邮箱" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
-  <div class="set-row"><span>授权码<small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
-    <input id="cloudSecret" type="password" placeholder="${cloudCfg.hasSecret ? "••••••••••••••••" : "qqmfxxxxxxxxxxxxxx"}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"><span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span></div>
+  <div class="set-row"><span>授权码<small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small><span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span></span>
+    <input id="cloudSecret" type="password" placeholder="\x22 style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
   <div class="set-row"><span>同步频次<small>打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发</small></span>
     <select id="cloudInterval">${[[0, "不自动"], [1001, "打开软件时同步"], [1002, "关闭软件时同步"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
   <div class="set-actions">
@@ -1274,8 +1275,17 @@ async function cloudReloadCfg() {
   try { const c = await Bridge.cloudConfig(); if (c) cloudCfg = c; } catch {}
   return cloudCfg;
 }
+/* 同步时间：当天只显示 HH:mm，非当天显示 MM-dd HH:mm（不再重复展示两次时间） */
+function cloudWhen(ts) {
+  if (!ts) return "从未同步";
+  const d = new Date(ts), p = n => String(n).padStart(2, "0");
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return sameDay ? hm : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+}
 function cloudStatusText(c) {
-  const when = c.lastSync ? esc(fmtTime(c.lastSync)) + "（" + new Date(c.lastSync).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未同步";
+  const when = esc(cloudWhen(c.lastSync));
   return `上次同步：<b>${when}</b>${c.lastStatus ? " · " + esc(c.lastStatus) : ""}`;
 }
 function cloudSyncing(msg) { const el = $("#cloudStatus"); if (el) el.innerHTML = `<b>${esc(msg || "同步中…")}</b>`; }
