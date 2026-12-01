@@ -1111,9 +1111,9 @@ function setTabHtml() {
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
   <p class="set-note" style="margin-top:8px">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
   <div class="set-actions">
-    <button class="btn-mini" id="btnRestoreBackup"><i class="ic ic-import"></i> 读取备份</button>
-    <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 备份到文件夹</button>
-    <button class="btn-mini" id="btnExport2"><i class="ic ic-export"></i> 导出数据</button>
+    <button class="btn-mini" id="btnRestoreBackup"><i class="ic ic-import"></i> 读取备份<span class="set-q" data-tip="选文件夹 → 列出该文件夹里的历史备份 → 选一份恢复，会覆盖当前内容" tabindex="0" aria-label="读取备份说明">?</span></button>
+    <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 立即备份<span class="set-q" data-tip="把备忘数据与配置各存一份带时间戳的 JSON，存到你选的文件夹" tabindex="0" aria-label="立即备份说明">?</span></button>
+    <button class="btn-mini" id="btnExport2"><i class="ic ic-export"></i> 导出数据<span class="set-q" data-tip="只导出备忘内容为 JSON，用于跨设备迁移" tabindex="0" aria-label="导出数据说明">?</span></button>
   </div>`;
   if (setTab === "cloud") {
   const cloudOn = !!cloudCfg.enabled;
@@ -1562,9 +1562,11 @@ function bindTab() {
   if (dp) {
     Bridge.dataDir().then(p => { dp.value = p || "（未知）"; });
     on("#btnOpenData", "click", async () => { const p = await Bridge.dataDir(); if (p) Bridge.openFolder(p).catch(() => toast("无法打开文件夹")); });
-    on("#btnRestoreBackup", "click", () => runRestore());
-    on("#btnBackupNow", "click", () => runBackup("backup"));
-    on("#btnExport2", "click", () => runBackup("export"));
+    /* 点按钮里的「?」只看说明，不触发按钮动作 */
+    const noTip = fn => e => { if (e.target.closest(".set-q")) return; fn(); };
+    on("#btnRestoreBackup", "click", noTip(() => runRestore()));
+    on("#btnBackupNow", "click", noTip(() => runBackup("backup")));
+    on("#btnExport2", "click", noTip(() => runBackup("export")));
   }
   if (setTab === "cloud") bindCloudTab();
   if (setTab === "about") {

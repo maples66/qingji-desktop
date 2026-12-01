@@ -434,3 +434,8 @@ body.resizing *{cursor:col-resize !important}
 .bk-item:hover { background:#F5F5F5; }
 .bk-name { font-size:13px; font-weight:500; word-break:break-all; }
 .bk-meta { font-size:12px; color:var(--ink2,#918D85); }
+
+
+/* 按钮内部的「?」：比行内版略小，跟随按钮文字颜色 */
+.btn-mini .set-q { width:14px; height:14px; font-size:10px; margin-left:6px; vertical-align:middle; }
+.btn-mini .set-q:hover, .btn-mini .set-q:focus { color:var(--accent,#B2563A); border-color:var(--accent,#B2563A); }
