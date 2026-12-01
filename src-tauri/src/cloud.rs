@@ -325,7 +325,9 @@ pub fn decrypt_secret(cfg: &CloudConfig) -> Result<String, String> {
         return Err("尚未配置授权码".into());
     }
     let raw = utf7::b64_decode(&cfg.secret_enc);
-    crate::crypto::dpapi_unprotect(&raw).map_err(|e| format!("授权码解密失败：{}", e))
+    crate::crypto::dpapi_unprotect(&raw).map_err(|_| {
+        "授权码无法在本机解密（可能重装过系统或清理过用户数据）。请在 设置 → 云存储 重新填写 QQ 邮箱授权码，保存后即可继续同步".to_string()
+    })
 }
 
 #[cfg(test)]

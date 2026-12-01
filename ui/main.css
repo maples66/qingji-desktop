@@ -394,17 +394,13 @@ body.resizing *{cursor:col-resize !important}
 .upd-note{margin-top:10px;font-size:12px;color:var(--ink-2);line-height:1.6}
 
 
-/* 云存储：授权码问号提示（悬停或聚焦显示完整说明） */
+
+/* 云存储：授权码问号提示（JS 挂 body 顶层浮层，悬停或点击显示，不被弹窗裁剪） */
 .cloud-q { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px;
-  margin-left:6px; border-radius:50%; font-size:11px; line-height:1; cursor:help;
-  border:1px solid var(--line); color:var(--ink2,#918D85); background:var(--bg-app); position:relative; outline:none; }
-.cloud-q:hover, .cloud-q:focus { color:var(--accent,#B2563A); border-color:var(--accent,#B2563A); }
-.cloud-q:hover::after, .cloud-q:focus::after {
-  content: attr(data-tip); position:absolute; z-index:30; left:50%; top:22px; transform:translateX(-50%);
-  width:300px; padding:10px 12px; border-radius:6px; background:var(--bg-card,#fff); color:var(--ink,#26241F);
-  border:1px solid var(--line); font-size:12px; line-height:1.7; letter-spacing:.3px; white-space:normal;
-}
-.cloud-q:hover::before, .cloud-q:focus::before {
-  content:''; position:absolute; z-index:31; left:50%; top:16px; transform:translateX(-50%) rotate(45deg);
-  width:8px; height:8px; background:var(--bg-card,#fff); border-left:1px solid var(--line); border-top:1px solid var(--line);
-}
+  margin-left:6px; border-radius:50%; font-size:11px; line-height:1; cursor:help; user-select:none;
+  border:1px solid var(--line); color:var(--ink2,#918D85); background:var(--bg-app); outline:none; }
+.cloud-q:hover, .cloud-q:focus, .cloud-q.on { color:var(--accent,#B2563A); border-color:var(--accent,#B2563A); }
+.cloud-tip { position:fixed; z-index:99999; max-width:320px; padding:10px 12px; border-radius:6px;
+  background:var(--bg-card,#fff); color:var(--ink,#26241F); border:1px solid var(--line);
+  font-size:12px; line-height:1.7; letter-spacing:.3px; box-shadow:0 4px 16px rgba(38,36,31,.08);
+  pointer-events:none; }

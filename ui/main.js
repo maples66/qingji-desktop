@@ -1120,8 +1120,8 @@ function setTabHtml() {
   <div id="cloudFields" ${cloudOn ? "" : "hidden"}>
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
     <input id="cloudEmail" type="email" placeholder="目前仅支持QQ邮箱" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
-  <div class="set-row"><span>授权码<small>16 位字母${cloudCfg.hasSecret ? "；已保存（留空表示不修改）" : ""}</small><span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0">?</span></span>
-    <input id="cloudSecret" type="password" placeholder="${cloudCfg.hasSecret ? "••••••••••••••••" : "qqmfxxxxxxxxxxxxxx"}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
+  <div class="set-row"><span>授权码<small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
+    <input id="cloudSecret" type="password" placeholder="${cloudCfg.hasSecret ? "••••••••••••••••" : "qqmfxxxxxxxxxxxxxx"}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"><span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span></div>
   <div class="set-row"><span>同步频次<small>打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发</small></span>
     <select id="cloudInterval">${[[0, "不自动"], [1001, "打开软件时同步"], [1002, "关闭软件时同步"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
   <div class="set-actions">
@@ -1337,6 +1337,34 @@ async function cloudSaveInputs() {
 function bindCloudTab() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
   const st = $("#cloudStatus"); if (st) st.innerHTML = cloudStatusText(cloudCfg);
+  /* 授权码问号提示：浮层挂 body 顶层（position:fixed），悬停或点击显示，不被弹窗/导航裁剪 */
+  const q = $(".cloud-q");
+  if (q) {
+    let tip = null;
+    const hide = () => { if (tip) { tip.remove(); tip = null; } q.classList.remove("on"); };
+    const show = () => {
+      if (tip) return;
+      tip = document.createElement("div");
+      tip.className = "cloud-tip";
+      tip.textContent = q.getAttribute("data-tip") || "";
+      document.body.appendChild(tip);
+      const r = q.getBoundingClientRect();
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), innerWidth - tw - 8);
+      let y = r.bottom + 8;
+      if (y + th > innerHeight - 8) y = r.top - th - 8; /* 下方放不下则翻到上方 */
+      tip.style.left = Math.max(8, x) + "px";
+      tip.style.top = Math.max(8, y) + "px";
+      q.classList.add("on");
+    };
+    q.addEventListener("mouseenter", show);
+    q.addEventListener("mouseleave", hide);
+    q.addEventListener("focus", show);
+    q.addEventListener("blur", hide);
+    q.addEventListener("click", e => { e.stopPropagation(); tip ? hide() : show(); });
+    /* 点空白处或滚动时收起 */
+    document.addEventListener("click", hide);
+  }
   const sw = $("#setCloudOn"); if (sw) sw.checked = !!cloudCfg.enabled;
   on("#setCloudOn", "change", async e => {
     cloudCfg.enabled = e.target.checked;
