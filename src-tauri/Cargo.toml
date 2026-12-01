@@ -1,6 +1,6 @@
 [package]
 name = "qingji"
-version = "1.2.0"
+version = "1.2.1"
 description = "轻记 - 低占用 Windows 桌面备忘录"
 edition = "2021"
 

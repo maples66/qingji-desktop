@@ -1,4 +1,4 @@
-# UTF-8-safe version helpers for the release pipeline.
+﻿# UTF-8-safe version helpers for the release pipeline.
 #
 # WHY THIS EXISTS: PowerShell 5.1's Get-Content decodes a UTF-8 file using the ANSI codepage
 # (GBK on zh-CN Windows), and Set-Content then writes that mojibake back. Our Cargo.toml /

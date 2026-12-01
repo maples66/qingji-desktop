@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   QingJi release pipeline: bump version -> build exe + installer -> package -> git commit + tag -> push.
 
@@ -21,7 +21,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+# PS 5.1 下 $PSScriptRoot 在部分调用方式中为空；用显式 if 语句推导（不用 `变量 = if(...)` 形式）
+if ($PSScriptRoot) { $scriptsDir = $PSScriptRoot } else { $scriptsDir = (Get-Location).Path + "\scripts" }
+if ($PSScriptRoot) { $root = Split-Path -Parent $PSScriptRoot } else { $root = Split-Path -Parent $scriptsDir }
 Set-Location $root
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be like 1.1.0" }
@@ -29,7 +31,7 @@ Write-Host "== QingJi release $Version ==" -ForegroundColor Cyan
 
 # ---------- 1. bump version in the three manifests ----------
 # These files contain Chinese text: must be read/written as UTF-8 (see scripts/utf8ver.ps1 for why).
-. (Join-Path $PSScriptRoot "utf8ver.ps1")
+. ($scriptsDir + "\utf8ver.ps1")
 
 $conf = Join-Path $root "src-tauri\tauri.conf.json"
 $cargo = Join-Path $root "src-tauri\Cargo.toml"
@@ -102,7 +104,8 @@ Write-Host ("  zip: " + [math]::Round((Get-Item $zip).Length / 1MB, 2) + " MB")
 
 # ---------- 3.5 publish binaries to the CDN branch (jsDelivr) ----------
 # 在线更新优先走 CDN：binaries 分支 + tag bin-vX.Y.Z（.exe 以 <名>.bin 存放，含 SHA256SUMS.txt）
-$pubBin = Join-Path $PSScriptRoot "publish-binaries.ps1"
+if (-not $scriptsDir) { $scriptsDir = $root + "\scripts" }   # PS 5.1 下 $PSScriptRoot 可能为空
+$pubBin = $scriptsDir + "\publish-binaries.ps1"
 if (Test-Path $pubBin) {
   if ($NoPush) { & $pubBin -Version $Version -NoPush } else { & $pubBin -Version $Version }
   if ($LASTEXITCODE -ne 0) { throw "publish-binaries failed" }

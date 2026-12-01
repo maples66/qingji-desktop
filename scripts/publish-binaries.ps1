@@ -21,7 +21,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+# PS 5.1 下 $PSScriptRoot 可能为空（被其它脚本调用时），做兜底推导
+$scriptsDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path + "\scripts" }
+$root = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { Split-Path -Parent $scriptsDir }
 Set-Location $root
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be like 1.2.1" }
 
