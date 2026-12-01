@@ -245,7 +245,7 @@ function renderList() {
                   (n.deleted ? '<i class="ic ic-trash" title="已删除" aria-label="已删除"></i>' : "");
     const trashBtns = n.deleted ? `<span class="ni-cat"><button data-restore="${n.id}">恢复</button>&nbsp;<button data-purge="${n.id}">彻底删除</button></span>` : "";
     const footCat = showCat ? `<span class="ni-foot-cat" title="分类：${esc(catLabel)}">${esc(catLabel)}</span>` : "";
-    return `
+  return `
     <li class="note-item ${n.id === state.activeId ? "active" : ""} ${done ? "is-done" : ""}" data-id="${n.id}" style="--nc:${n.color || "var(--line)"}">
       <div class="ni-row">
         ${state.view === "trash" ? "" : `<button class="ni-check ${done ? "on" : ""}" data-done="${n.id}" title="${done ? "标记未完成" : "标记已完成"}" aria-label="${done ? "标记未完成" : "标记已完成"}"><i class="ic ${done ? "ic-checkbox-checked" : "ic-checkbox"}"></i></button>`}
@@ -1042,7 +1042,7 @@ $("#btnTrash").onclick = () => {
 };
 
 /* ── 设置面板（左导航 + 右内容） ── */
-const SET_TABS = [["general", "通用"], ["float", "浮窗 / 钉屏"], ["data", "数据"], ["about", "关于"]];
+const SET_TABS = [["general", "通用"], ["float", "浮窗 / 钉屏"], ["data", "数据"], ["cloud", "云存储"], ["about", "关于"]];
 let setTab = "general";
 function settingsHtml() {
   return `<div class="settings-nav">${SET_TABS.map(([v, l]) => `<button data-stab="${v}" class="${setTab === v ? "on" : ""}">${l}</button>`).join("")}</div>
@@ -1110,6 +1110,30 @@ function setTabHtml() {
     <button class="btn-mini" id="btnImport2"><i class="ic ic-import"></i> 导入 JSON</button>
   </div>
   <div class="set-note" style="margin-top:12px">「立即备份」把备忘数据与配置各存一份带时间戳的 JSON；「导出 / 导入」用于跨设备迁移。<br>首次备份或导出时会询问存放位置，之后自动保存到该文件夹、不再打扰；也可在此手动修改路径。</div>`;
+  if (setTab === "cloud") return `
+  <p class="set-note" style="margin-bottom:10px">用 <b>QQ 邮箱</b>当云盘：数据以一封邮件存进你邮箱里的专用文件夹，<b>没有中间服务器</b>，只有你和你的邮箱。<br>首次同步会把本地上传；本地无数据或更新时间早于云端时，自动把云端恢复到本地；否则把本地上传。</p>
+  <div class="set-row"><span>启用云存储<small>需先在 QQ 邮箱网页版开启 IMAP 并生成「授权码」（设置→账户→IMAP/SMTP 服务），授权码不是 QQ 密码</small></span>
+    <span class="set-value" id="valCloud">—</span>
+    <label class="switch"><input type="checkbox" id="setCloudOn"><i></i></label></div>
+  <div class="set-row"><span>QQ 邮箱地址<small>完整地址，如 123456@qq.com</small></span>
+    <input id="cloudEmail" type="email" placeholder="123456@qq.com" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
+  <div class="set-row"><span>授权码<small>16 位字母；${cloudCfg.hasSecret ? "已保存（留空表示不修改）" : "尚未保存"}</small></span>
+    <input id="cloudSecret" type="password" placeholder="${cloudCfg.hasSecret ? "••••••••••••••••" : "qqmfxxxxxxxxxxxxxx"}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
+  <div class="set-row"><span>云端文件夹名<small>邮箱里用于存放同步邮件的文件夹，默认「轻记云存储」；首次同步会自动创建</small></span>
+    <input id="cloudFolder" placeholder="轻记云存储" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.folder && cloudCfg.folder !== "轻记云存储" ? cloudCfg.folder : "")}"></div>
+  <div class="set-row"><span>自动同步<small>应用运行期间按间隔自动同步一次；也可随时手动同步</small></span>
+    <select id="cloudInterval">${[[0, "不自动"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+  <div class="set-actions">
+    <button class="btn-mini" id="btnCloudTest">测试连接</button>
+    <button class="btn-mini" id="btnCloudSave">保存配置</button>
+    <button class="btn-mini" id="btnCloudSync">立即同步</button>
+  </div>
+  <p class="set-note" id="cloudStatus" style="margin-top:8px">${cloudStatusText(cloudCfg)}</p>
+  <div class="set-actions">
+    <button class="btn-mini" id="btnCloudUp" title="忽略时间戳，把本地数据强制上传覆盖云端">强制上传本地</button>
+    <button class="btn-mini" id="btnCloudDown" title="忽略时间戳，把云端数据强制恢复到本地（会覆盖本地）">恢复云端到本地</button>
+  </div>
+  <div class="set-note" style="margin-top:12px">安全说明：授权码经 <b>Windows DPAPI</b> 加密后保存在本机配置文件，只有当前 Windows 用户在本机才能解开，不落明文、不离开本机（除登录邮箱时）。同步邮件之间只保留最新一封，避免占用邮箱空间。</div>`;
   return `
   <div class="set-about">
     <p><b>轻记 QingJi</b> · 低占用 Windows 桌面备忘录 · v<span class="mono" id="verNow">—</span></p>
@@ -1240,6 +1264,126 @@ function bindUpdProgress() {
   });
 }
 
+/* ── 云存储（QQ 邮箱）── */
+let cloudCfg = { enabled: false, email: "", hasSecret: false, folder: "轻记云存储", intervalMin: 0, lastSync: 0, lastStatus: "" };
+let cloudBusy = false;
+async function cloudReloadCfg() {
+  try { const c = await Bridge.cloudConfig(); if (c) cloudCfg = c; } catch {}
+  return cloudCfg;
+}
+function cloudStatusText(c) {
+  const when = c.lastSync ? esc(fmtTime(c.lastSync)) + "（" + new Date(c.lastSync).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未同步";
+  return `上次同步：<b>${when}</b>${c.lastStatus ? " · " + esc(c.lastStatus) : ""}`;
+}
+function cloudSyncing(msg) { const el = $("#cloudStatus"); if (el) el.innerHTML = `<b>${esc(msg || "同步中…")}</b>`; }
+
+/* 执行一次同步；dir: null 自动 / "upload" / "download"。返回是否成功 */
+async function cloudDoSync(dir, quiet) {
+  if (cloudBusy) return false;
+  cloudBusy = true;
+  if (!quiet) cloudSyncing("正在连接邮箱并同步…");
+  try {
+    const r = JSON.parse(await Bridge.cloudSync(dir));
+    if (!quiet) {
+      toast(r.message || "同步完成", "", "查看", () => { setTab = "cloud"; openSettings(); });
+    }
+    await cloudReloadCfg();
+    const el = $("#cloudStatus");
+    if (el) el.innerHTML = cloudStatusText(cloudCfg);
+    return true;
+  } catch (err) {
+    const m = String((err && err.message) || err);
+    if (!quiet) {
+      toast("同步失败：" + m.slice(0, 120), "err");
+      const el = $("#cloudStatus");
+      if (el) el.innerHTML = `<b style="color:var(--danger,#b2563a)">同步失败</b>：${esc(m.slice(0, 160))}`;
+    } else {
+      /* 后台静默失败：只记录状态，不打扰 */
+      Bridge.appendLog("cloud auto-sync failed: " + m.slice(0, 160)).catch(() => {});
+    }
+    return false;
+  } finally { cloudBusy = false; }
+}
+
+/* 保存当前输入框里的配置；返回是否成功 */
+async function cloudSaveInputs() {
+  const email = ($("#cloudEmail") ? $("#cloudEmail").value : cloudCfg.email || "").trim();
+  const secret = $("#cloudSecret") ? $("#cloudSecret").value.trim() : "";
+  const folder = ($("#cloudFolder") ? $("#cloudFolder").value : "").trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast("邮箱地址格式不对", "err"); return false; }
+  if (email && !email.toLowerCase().endsWith("@qq.com") && !confirm("非 QQ 邮箱地址将连接 imap.qq.com，可能无法登录。仍要保存吗？")) return false;
+  if (!cloudCfg.hasSecret && !secret) { toast("请填写授权码（QQ 邮箱设置→账户→IMAP/SMTP 服务里生成）", "err"); return false; }
+  try {
+    const r = JSON.parse(await Bridge.cloudConfigSave({
+      enabled: cloudCfg.enabled, email, secret: secret || null,
+      folder: folder || null, intervalMin: cloudCfg.intervalMin
+    }));
+    cloudCfg = r; cloudCfg.hasSecret = r.hasSecret;
+    toast("云存储配置已保存");
+    const el = $("#cloudStatus"); if (el) el.innerHTML = cloudStatusText(cloudCfg);
+    return true;
+  } catch (err) { toast("保存失败：" + ((err && err.message) || err), "err"); return false; }
+}
+
+function bindCloudTab() {
+  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+  const st = $("#cloudStatus"); if (st) st.innerHTML = cloudStatusText(cloudCfg);
+  const sw = $("#setCloudOn"); if (sw) sw.checked = !!cloudCfg.enabled;
+  on("#setCloudOn", "change", async e => {
+    cloudCfg.enabled = e.target.checked;
+    $("#valCloud").textContent = cloudCfg.enabled ? "已开启" : "已关闭";
+    if (cloudCfg.enabled && !cloudCfg.email && !$("#cloudEmail").value.trim()) {
+      e.target.checked = false;
+      cloudCfg.enabled = false;
+      $("#valCloud").textContent = "已关闭";
+      toast("请先填写邮箱与授权码，再保存配置", "err");
+      return;
+    }
+    await cloudSaveInputs();
+    if (cloudCfg.enabled) toast("云存储已开启，稍后自动开始首次同步");
+  });
+  on("#btnCloudTest", "click", async () => {
+    if (!(await cloudSaveInputs())) return;
+    cloudSyncing("正在连接 imap.qq.com 测试…");
+    try {
+      const r = JSON.parse(await Bridge.cloudTest());
+      toast(`连接成功（${(r.folders || []).length} 个文件夹）`);
+      const el = $("#cloudStatus");
+      if (el) el.innerHTML = `<b>连接成功</b> · 云端文件夹「${esc(r.folder)}」${(r.folders || []).includes(r.folder) ? "已存在" : "（首次同步时自动创建）"}`;
+    } catch (err) {
+      const m = String((err && err.message) || err);
+      const el = $("#cloudStatus");
+      if (el) el.innerHTML = `<b style="color:var(--danger,#b2563a)">连接失败</b>：${esc(m.slice(0, 200))}`;
+      toast("连接失败：" + m.slice(0, 100), "err");
+    }
+  });
+  on("#btnCloudSave", "click", () => cloudSaveInputs());
+  on("#btnCloudSync", "click", () => cloudDoSync(null));
+  on("#btnCloudUp", "click", async () => {
+    if (!confirm("把本地数据强制上传并覆盖云端？（云端旧数据将被替换）")) return;
+    cloudDoSync("upload");
+  });
+  on("#btnCloudDown", "click", async () => {
+    if (!confirm("把云端数据恢复到本地？本地现有数据将被云端覆盖！")) return;
+    cloudDoSync("download");
+  });
+  const iv = $("#cloudInterval");
+  if (iv) iv.value = String(cloudCfg.intervalMin || 0);
+  on("#cloudInterval", "change", async e => {
+    cloudCfg.intervalMin = +e.target.value;
+    await cloudSaveInputs();
+    toast(+e.target.value > 0 ? `自动同步已开启（${e.target.selectedOptions[0].textContent}）` : "自动同步已关闭");
+  });
+}
+
+/* 自动同步：每 60 秒看一眼 cloud_status，due 就同步一次（静默） */
+async function cloudAutoTick() {
+  try {
+    const s = await Bridge.cloudStatus();
+    if (s && s.due) await cloudDoSync(null, true);
+  } catch {}
+}
+
 function bindSettings() {
   $$("#modalBody .settings-nav button").forEach(b => b.onclick = () => {
     setTab = b.dataset.stab;
@@ -1257,6 +1401,7 @@ function syncSetValues() {
   set("#valClock", $("#setClock") ? $("#setClock").checked : false);
   set("#valDock", $("#setDock") ? $("#setDock").checked : false);
   set("#valOnlyDesk", $("#setOnlyDesk") ? $("#setOnlyDesk").checked : false);
+  set("#valCloud", $("#setCloudOn") ? ($("#setCloudOn").checked || !!cloudCfg.enabled) : false);
 }
 function bindTab() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };  on("#setTheme", "change", e => { settings.theme = e.target.value; persistSettings(true); applySettings(); });
@@ -1342,6 +1487,7 @@ function bindTab() {
     on("#btnExport2", "click", () => runBackup("export"));
     on("#btnImport2", "click", () => $("#btnImport").click());
   }
+  if (setTab === "cloud") bindCloudTab();
   if (setTab === "about") {
     const vn = $("#verNow");
     if (vn && Bridge.appVersion) {
@@ -1595,6 +1741,10 @@ addEventListener("focus", () => { refreshModeButtons(); });
   pickPending();
   startReminderWatch();
   QW.enableAltDrag("main");
+  /* 云存储：读配置 + 自动同步心跳（每 60 秒检查一次是否到期） */
+  await cloudReloadCfg();
+  setInterval(cloudAutoTick, 60_000);
+  cloudAutoTick();
   /* 上次退出时若处于浮窗模式：不重新弹出主界面，交给悬浮窗/钉屏 */
   if (getMode() !== "none" && win) { try { await win.hide(); } catch {} }
 })();

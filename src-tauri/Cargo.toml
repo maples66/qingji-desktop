@@ -1,6 +1,6 @@
 [package]
 name = "qingji"
-version = "1.1.2"
+version = "1.2.0"
 description = "轻记 - 低占用 Windows 桌面备忘录"
 edition = "2021"
 
@@ -15,6 +15,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 内置在线更新：访问 GitHub Releases API 与下载资产（纯 Rust，无需系统 TLS）
 ureq = { version = "2", features = ["native-certs", "gzip", "charset"] }
+# 云存储（QQ 邮箱 IMAP）：自研最小 IMAP 客户端
+# native-tls 在 Windows 上走 schannel（系统证书库），无需 OpenSSL；
+# 不使用 imap crate：QQ 邮箱登录前强制要求发 ID 命令，而该 crate 的未登录
+# Client 不暴露原始命令接口，且不持 modified-UTF-7 文件夹名。
+native-tls = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
@@ -23,6 +28,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell",
     "Win32_System_LibraryLoader",

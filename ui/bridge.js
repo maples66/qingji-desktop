@@ -129,6 +129,33 @@
     if (hasTauri()) return T.core.invoke("open_url", { url });
     window.open(url, "_blank");
   }
+  /* ── 云存储（QQ 邮箱）── */
+  async function cloudConfig() {
+    if (hasTauri()) {
+      try { const raw = await T.core.invoke("cloud_config"); return raw ? JSON.parse(raw) : null; }
+      catch { return null; }
+    }
+    return null; /* 本地调试无云存储 */
+  }
+  async function cloudConfigSave(patch) {
+    if (hasTauri()) return T.core.invoke("cloud_config_save", patch);
+    throw new Error("仅桌面版支持云存储");
+  }
+  async function cloudTest() {
+    if (hasTauri()) return T.core.invoke("cloud_test");
+    throw new Error("仅桌面版支持云存储");
+  }
+  async function cloudSync(force) {
+    if (hasTauri()) return T.core.invoke("cloud_sync", { force: force || null });
+    throw new Error("仅桌面版支持云存储");
+  }
+  async function cloudStatus() {
+    if (hasTauri()) {
+      try { const raw = await T.core.invoke("cloud_status"); return raw ? JSON.parse(raw) : null; }
+      catch { return null; }
+    }
+    return null;
+  }
   async function pickFolder() {
     if (!hasTauri()) return null;
     try {
@@ -159,5 +186,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus };
 })();
