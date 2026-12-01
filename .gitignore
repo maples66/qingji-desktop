@@ -21,3 +21,7 @@ release/*.7z
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# 发布产物校验清单（由 publish-binaries.ps1 生成，只进 binaries 分支）
+release/SHA256SUMS.txt
+

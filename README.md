@@ -60,12 +60,21 @@ csc 编译安装向导 → `/selftest` + `/dryrun` 自检 → 打 zip → `git c
 > 发布产物一律用 ASCII 文件名（`QingJi.exe` / `QingJi-install_*.exe`）：内置更新器按名称挑选安装包，
 > 且可避开 PowerShell 5.1 与 zip 的中文编码问题。
 
-## 内置在线更新（v1.1.0 起）
-- 入口：设置 → 关于 → 检查更新；有新版本可「下载并更新」，完成后自动重启新版本。
+## 内置在线更新（v1.1.0 起；v1.2.1 起走 CDN）
+- 入口：设置 → 关于 → 检查更新；有新版本可「下载更新」，完成后自动重启新版本。
 - 后端 `src-tauri/src/update.rs`：`app_version` / `update_check` / `update_download` / `update_apply` / `open_url`。
-  走 `api.github.com/repos/maples66/qingji-desktop/releases/latest`；下载写入 `%TEMP%\qingji-update\`，进度通过 `update-progress` 事件（`{done,total,phase}`）回传，按 `content-length` 校验字节数后才执行替换。
+  版本信息走 `api.github.com/repos/maples66/qingji-desktop/releases/latest`；下载写入 `%TEMP%\qingji-update\`，进度通过 `update-progress` 事件（`{done,total,phase,source}`）回传。
+- **下载通道（按优先级自动换源）**：
+  1. `jsDelivr CDN`：`https://cdn.jsdelivr.net/gh/maples66/qingji-desktop@bin-vX.Y.Z/<资产名>.bin`
+  2. `GitHub Release 直连`（国内经常被重置，作为兜底）
+  实测（本机）：GitHub 资产直连常失败/约 42 KB/s；CDN 冷缓存约 110 KB/s、命中缓存约 423 KB/s。
+- **为什么 CDN 上是 `<资产名>.bin`**：jsDelivr 会按扩展名封杀 `.exe`（直接放 `QingJi.exe` 返回 403），`.bin`/`.zip` 可正常分发。更新器下载后按原名落盘。
+- **完整性校验**：`binaries` 分支带 `SHA256SUMS.txt`（`<hash>  <原名>` 格式），下载后算 SHA-256 比对；不匹配自动换下一个源；拿不到清单则标注「未做哈希校验」。
+- 每个源最多两次尝试，第二次带 `Range` 断点续传；全部失败才报错。
+- `scripts/publish-binaries.ps1 -Version X.Y.Z [-NoPush]`：用 git 管道命令（hash-object + update-index --cacheinfo + commit-tree + update-ref）把 `release\` 产物以 `<名>.bin` 提交到 **binaries 孤儿分支**（只保留最新版，不累积体积），并打不可变 tag `bin-vX.Y.Z` 供 CDN 长期缓存。`release.ps1` 已自动调用它。
 - 安装形态自动判定（看 exe 是否位于 `%LOCALAPPDATA%\Programs\轻记`）：安装版静默运行新安装程序就地覆盖；便携版用新版 `QingJi.exe` 覆盖自身后重启。两者都不动数据目录。
 - `open_url` 只允许打开本项目 GitHub 域内地址；下载文件名会被 `sanitize()` 过滤路径分隔符。
+- 生效边界：**只有装了带 CDN 逻辑的版本（v1.2.1 及以后）才走新通道**；更早的客户端代码无法远程改变，需手动升级一次。
 
 ## 常见坑
 - **只改 `ui/` 时务必 touch `src-tauri/src/main.rs`**，否则 `cargo build` 判定无需重编，新界面不会进 exe。
