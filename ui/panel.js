@@ -90,6 +90,22 @@ async function reload() {
 }
 function setTheme(th) { document.documentElement.dataset.theme = th; }
 
+/* ── 右键管理菜单（把手与面板通用）── */
+function ctxAnchor(x, y) { return { getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 }) }; }
+function panelMenuItems() {
+  const onlyDesk = settings.floatOnlyDesktop !== false;
+  return [
+    { key: "open", label: state === "panel" ? "收起面板" : "展开面板", run: () => setState(state === "panel" ? "peek" : "panel", true) },
+    { key: "main", label: "打开主界面", run: () => backToMain() },
+    { key: "desk", label: onlyDesk ? "改为始终显示" : "改为仅桌面显示", run: () => { settings.floatOnlyDesktop = !onlyDesk; persistSettings(true); syncWants(); } },
+    { key: "off", label: "关闭悬浮窗", run: () => { settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true); } },
+  ];
+}
+document.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  QW.openMenu(ctxAnchor(e.clientX, e.clientY), panelMenuItems());
+});
+
 /* ── 渲染 ── */
 function itemHtml(n) {
   const done = QW.effectiveDone(n);

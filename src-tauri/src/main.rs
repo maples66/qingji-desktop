@@ -779,6 +779,123 @@ fn quit_app(app: AppHandle) {
 }
 
 /// 应用数据目录（供设置界面显示数据路径）
+/// 列出某个文件夹里的轻记备份文件（qingji-data-* / qingji-config-* / 导出的 JSON）。
+/// 返回 JSON 数组：[{ name, path, kind, mtime }]，按修改时间从新到旧。
+#[tauri::command]
+fn list_backups(dir: String) -> Result<String, String> {
+    let base = std::path::Path::new(dir.trim().trim_matches('"'));
+    if !base.is_dir() {
+        return Err("文件夹不存在".into());
+    }
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let rd = fs::read_dir(base).map_err(|e| format!("读取文件夹失败：{}", e))?;
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n.to_string(),
+            None => continue,
+        };
+        let low = name.to_ascii_lowercase();
+        if !low.ends_with(".json") {
+            continue;
+        }
+        let kind = if low.starts_with("qingji-config-") {
+            "config"
+        } else if low.starts_with("qingji-data-") {
+            "data"
+        } else {
+            /* 其它 json：只有内容里确实有 notes 数组才算备份，避免把无关文件列出来 */
+            let head = fs::read_to_string(&path).unwrap_or_default();
+            if head.contains("\"notes\"") { "export" } else { continue }
+        };
+        let mtime = path
+            .metadata()
+            .and_then(|m| m.modified())
+            .map(|t| {
+                t.duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        out.push(serde_json::json!({
+            "name": name,
+            "path": path.to_string_lossy(),
+            "kind": kind,
+            "mtime": mtime,
+        }));
+    }
+    out.sort_by(|a, b| {
+        let ma = a.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
+        let mb = b.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
+        mb.cmp(&ma)
+    });
+    Ok(serde_json::Value::Array(out).to_string())
+}
+
+/// 从备份文件恢复：把选中的备份写回本机数据/配置文件，并通知所有窗口刷新。
+/// 返回一句可读的结果说明。
+#[tauri::command]
+fn restore_backup(app: AppHandle, path: String) -> Result<String, String> {
+    let src = std::path::Path::new(path.trim().trim_matches('"'));
+    if !src.is_file() {
+        return Err("备份文件不存在".into());
+    }
+    let raw = fs::read_to_string(src).map_err(|e| format!("读取备份失败：{}", e))?;
+    let name = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mut wrote: Vec<&str> = Vec::new();
+
+    if name.starts_with("qingji-config-") {
+        let dst = config_path(&app)?;
+        fs::write(&dst, &raw).map_err(|e| format!("写入配置失败：{}", e))?;
+        wrote.push("配置");
+        notify_config(&app, &raw);
+    } else if name.starts_with("qingji-data-") {
+        let dst = store_path(&app)?;
+        fs::write(&dst, &raw).map_err(|e| format!("写入数据失败：{}", e))?;
+        wrote.push("备忘数据");
+        notify_data(&app, &raw);
+    } else {
+        /* 「导出数据」的格式：{ app:"qingji", version, notes, cats } → 转成本机数据文件 */
+        let v: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|e| format!("备份内容不是合法 JSON：{}", e))?;
+        let notes = v.get("notes").and_then(|x| x.as_array()).cloned();
+        match notes {
+            Some(list) => {
+                let cats = v.get("cats").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                let out = serde_json::json!({ "version": 2, "notes": list, "cats": cats });
+                let text = out.to_string();
+                let dst = store_path(&app)?;
+                fs::write(&dst, &text).map_err(|e| format!("写入数据失败：{}", e))?;
+                wrote.push("备忘数据");
+                notify_data(&app, &text);
+            }
+            None => return Err("这个文件里没有备忘数据，无法恢复".into()),
+        }
+    }
+    Ok(format!("已恢复{}", wrote.join("与")))
+}
+
+/// 把新数据广播给所有窗口（与 data_save 的广播方式一致）
+fn notify_data(app: &AppHandle, payload: &str) {
+    for w in app.webview_windows().values() {
+        let _ = w.emit("data-changed", payload);
+    }
+}
+
+/// 把新配置广播给所有窗口
+fn notify_config(app: &AppHandle, payload: &str) {
+    for w in app.webview_windows().values() {
+        let _ = w.emit("config-changed", payload);
+    }
+}
+
 #[tauri::command]
 fn data_dir(app: AppHandle) -> Result<String, String> {
     let p = store_path(&app)?;
@@ -1095,7 +1212,8 @@ fn main() {
             set_stick_on_top_cmd, data_dir, export_backup, export_json, open_folder, apply_mode, notify_balloon, append_log, drag_window,
             timer_start, timer_end, timer_save_pos,
             app_version, update_check, update_download, update_apply, open_url,
-            cloud_config, cloud_config_save, cloud_test, cloud_sync, cloud_status
+            cloud_config, cloud_config_save, cloud_test, cloud_sync, cloud_status,
+            list_backups, restore_backup
         ])
         .setup(|app| {
             let handle = app.handle().clone();

@@ -424,3 +424,13 @@ body.resizing *{cursor:col-resize !important}
 .zoom-step button:hover { background:#F5F5F5; }
 .zoom-step button:disabled { opacity:.35; cursor:default; }
 .zoom-step b { min-width:46px; text-align:center; font-weight:500; }
+
+
+/* 读取备份：备份文件列表 */
+.bk-list { display:flex; flex-direction:column; gap:6px; max-height:320px; overflow:auto; }
+.bk-item { display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%;
+  padding:10px 12px; border:1px solid var(--line); border-radius:6px; background:var(--bg-card,#fff);
+  color:var(--ink,#26241F); text-align:left; cursor:pointer; font:inherit; }
+.bk-item:hover { background:#F5F5F5; }
+.bk-name { font-size:13px; font-weight:500; word-break:break-all; }
+.bk-meta { font-size:12px; color:var(--ink2,#918D85); }

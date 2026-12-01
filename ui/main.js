@@ -1111,7 +1111,8 @@ function setTabHtml() {
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
   <p class="set-note" style="margin-top:8px">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
   <div class="set-actions">
-    <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 立即备份</button>
+    <button class="btn-mini" id="btnRestoreBackup"><i class="ic ic-import"></i> 读取备份</button>
+    <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 备份到文件夹</button>
     <button class="btn-mini" id="btnExport2"><i class="ic ic-export"></i> 导出数据</button>
   </div>`;
   if (setTab === "cloud") {
@@ -1123,10 +1124,10 @@ function setTabHtml() {
     <label class="switch"><input type="checkbox" id="setCloudOn" ${cloudOn ? "checked" : ""}><i></i></label></div>
   <div id="cloudFields" ${cloudOn ? "" : "hidden"}>
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
-    <input id="cloudEmail" type="email" placeholder="目前仅支持QQ邮箱" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
+    <input id="cloudEmail" type="email" placeholder="" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
   <div class="set-row"><span>授权码<span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span><small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
     <input id="cloudSecret" type="password" placeholder="\x22 style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
-  <div class="set-row"><span>同步频次<small>打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发</small></span>
+  <div class="set-row"><span>同步频次<span class="cloud-q" data-tip="打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发同步" tabindex="0" aria-label="同步频次说明">?</span></span>
     <select id="cloudInterval">${[[0, "不自动"], [1001, "打开软件时同步"], [1002, "关闭软件时同步"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
   <div class="set-actions">
     <button class="btn-mini" id="btnCloudTest">测试连接</button>
@@ -1561,6 +1562,7 @@ function bindTab() {
   if (dp) {
     Bridge.dataDir().then(p => { dp.value = p || "（未知）"; });
     on("#btnOpenData", "click", async () => { const p = await Bridge.dataDir(); if (p) Bridge.openFolder(p).catch(() => toast("无法打开文件夹")); });
+    on("#btnRestoreBackup", "click", () => runRestore());
     on("#btnBackupNow", "click", () => runBackup("backup"));
     on("#btnExport2", "click", () => runBackup("export"));
   }
@@ -1617,6 +1619,52 @@ function stampName(prefix) {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${prefix}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
 }
+/* ── 读取备份（从备份恢复）：选文件夹 → 列出备份 → 选一份 → 恢复 ── */
+const BACKUP_KIND = { data: "备忘数据", config: "用户配置", export: "导出数据（备忘）" };
+async function runRestore() {
+  const dir = await Bridge.pickFolder();
+  if (!dir) { toast("未选择文件夹，已取消"); return; }
+  let list = [];
+  try { list = await Bridge.listBackups(dir); } catch (e) { toast("读取文件夹失败：" + ((e && e.message) || e), "err"); return; }
+  if (!list.length) { toast("该文件夹里没有找到轻记备份"); return; }
+  const rows = list.map((b, i) =>
+    `<button class="bk-item" data-bk="${i}" role="menuitem">` +
+    `<span class="bk-name">${esc(b.name)}</span>` +
+    `<span class="bk-meta">${BACKUP_KIND[b.kind] || b.kind} · ${new Date(b.mtime).toLocaleString("zh-CN", { hour12: false })}</span></button>`).join("");
+  openModal("读取备份",
+    `<p class="set-note" style="margin-bottom:8px">选择要恢复的备份。<b>恢复会覆盖当前内容</b>，建议先用「备份到文件夹」保存一份现状。</p><div class="bk-list">${rows}</div>`, "关闭", null, { noAutoFocus: true });
+  const body = $("#modalBody");
+  if (!body) return;
+  body.addEventListener("click", async e => {
+    const b = e.target.closest("[data-bk]");
+    if (!b) return;
+    const item = list[+b.dataset.bk];
+    if (!item) return;
+    closeModal();
+    if (!confirm(`确定用「${item.name}」恢复${BACKUP_KIND[item.kind] || ""}？当前内容会被覆盖。`)) return;
+    try {
+      const msg = await Bridge.restoreBackup(item.path);
+      toast(msg + "，界面已刷新");
+      /* 数据/配置的广播可能早于本地缓存，这里主动重读一次 */
+      dirtyNotes.clear();
+      await cloudlessReload();
+    } catch (err) {
+      toast("恢复失败：" + ((err && err.message) || err), "err");
+    }
+  });
+}
+
+/* 恢复后统一重读磁盘数据与配置，并刷新界面 */
+async function cloudlessReload() {
+  try {
+    const d = window.QD.migrateData(await Bridge.load());
+    notes = d.notes; cats = d.cats;
+    const cfg = await Bridge.configLoad();
+    if (cfg) { settings = window.QD.migrateSettings(cfg); applySettings(); refreshModeButtons(); applySidebar(); }
+  } catch {}
+  renderAll();
+}
+
 async function runBackup(kind) {
   const dir = await pickBackupDir();
   if (!dir) return;
@@ -1637,6 +1685,7 @@ async function runBackup(kind) {
   }
 }
 $("#btnExport").onclick = () => runBackup("export");
+  $("#btnRestoreMain").onclick = () => runRestore();
 
 /* ── 并发编辑冲突：另一窗口更新了同一条备忘 ── */
 function showConflictDialog(list) {

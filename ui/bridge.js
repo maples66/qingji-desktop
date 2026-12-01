@@ -100,6 +100,18 @@
   async function openFolder(path) {
     if (hasTauri()) return T.core.invoke("open_folder", { path });
   }
+  /* 读取备份：列出文件夹里的备份文件 / 恢复某一份 */
+  async function listBackups(dir) {
+    if (hasTauri()) {
+      const raw = await T.core.invoke("list_backups", { dir });
+      try { return JSON.parse(raw); } catch { return []; }
+    }
+    return [];
+  }
+  async function restoreBackup(path) {
+    if (hasTauri()) return T.core.invoke("restore_backup", { path });
+    throw new Error("仅桌面版支持读取备份");
+  }
   /* ── 在线更新（GitHub Releases）── */
   async function appVersion() {
     if (hasTauri()) { try { return await T.core.invoke("app_version"); } catch { return ""; } }
@@ -190,5 +202,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
 })();

@@ -36,14 +36,15 @@ function applyOpacity() {
   $("#opRange").value = op;
   document.querySelectorAll("#opPop .op-p").forEach(b => b.classList.toggle("on", +b.dataset.op === op));
 }
-root.addEventListener("pointerenter", () => root.classList.add("reveal"));
+/* 触碰显形只在「未锁定」时生效：锁定后保持设定透明度，鼠标经过不再变化 */
+root.addEventListener("pointerenter", () => { if (!pinned) root.classList.add("reveal"); });
 root.addEventListener("pointerleave", () => { root.classList.remove("reveal"); $("#opPop").hidden = true; });
 
 /* ── 钉住 / 未钉住 ── */
 function applyPin() {
   pinned = !!settings.stick.pinned;
   $("#sPin").classList.toggle("on", pinned);
-  $("#sPin").title = pinned ? "已钉住：位置与大小已锁定，点击解锁" : "未钉住：可拖动、可调整大小";
+  $("#sPin").title = pinned ? "已锁定：位置与大小固定，鼠标触碰不改变透明度（点击解锁）" : "未锁定：可拖动、可调整大小，鼠标触碰时取消透明（点击锁定）";
   $("#sResize").hidden = pinned;
   $("#sHead").classList.toggle("movable", !pinned);
   try { w.setResizable(!pinned); } catch {}
@@ -111,6 +112,28 @@ function syncVis() {
   if (show && !winVisible) { winVisible = true; Bridge.winShow("stick", true); }
   else if (!show && winVisible) { winVisible = false; Bridge.winShow("stick", false); }
 }
+
+/* ── 右键管理菜单 ── */
+function ctxAnchor(x, y) { return { getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 }) }; }
+function stickMenuItems() {
+  const always = (settings.stick.displayMode || "desktop") === "always";
+  const items = [
+    { key: "lock", label: pinned ? "解锁（可拖动 / 触碰显形）" : "锁定（固定位置与透明度）", run: () => { settings.stick.pinned = !pinned; applyPin(); persistSettings(true); } },
+    { key: "mode", label: always ? "改为仅桌面显示" : "改为始终显示", run: () => { settings.stick.displayMode = always ? "desktop" : "always"; applyTop(); persistSettings(true); syncVis(); } },
+    { key: "main", label: "打开主界面", run: () => Bridge.showMain() },
+    { key: "off", label: "关闭钉屏", run: () => { settings.activeMode = "none"; lastSent = null; remember(); persistSettings(); winVisible = false; Bridge.applyMode("none"); Bridge.winShow("stick", false); } },
+  ];
+  const ops = [25, 45, 65, 85, 100].map(v => ({
+    key: "op" + v,
+    label: v === 100 ? "透明度：不透明" : "透明度：" + v + "%",
+    run: () => { settings.stick.opacity = v; applyOpacity(); persistSettings(true); }
+  }));
+  return items.slice(0, 3).concat(ops).concat([items[3]]);
+}
+root.addEventListener("contextmenu", e => {
+  e.preventDefault();
+  QW.openMenu(ctxAnchor(e.clientX, e.clientY), stickMenuItems());
+});
 
 /* ── 数据与渲染 ── */
 async function reload() {
