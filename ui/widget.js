@@ -22,9 +22,11 @@
     return false;
   }
   /* 从 from（含之后）起，匹配到的下一个「发生时刻」时间戳；无则 null */
-  /* 「完成状态刷新」用的每日时刻：设了提醒时间用 ftime；没设则按天刷新（当天 0 点），
-     保证「昨天完成的每天任务，今天打开/导入备份即恢复未完成」 */
-  const resetMinsOf = n => (n.ftime != null ? timeOf(n) : 0);
+  /* 「完成状态刷新」一律按自然日边界（重复日的 0 点）：
+     在某个重复日完成 → 该日剩余时间保持已完成；到了下一个重复日 0 点自动恢复未完成。
+     提醒时间（ftime）只决定提醒推送的时刻，不再影响刷新时刻——
+     否则「昨天 17:05 完成的每天任务」要等到今天 17:05 才变回待办，跨天语义不符合直觉。 */
+  const resetMinsOf = () => 0;
   function nextOccurrence(n, from, mins) {
     if (!isRepeating(n.freq)) return null;
     if (from == null) from = Date.now();
