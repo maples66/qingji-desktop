@@ -66,6 +66,25 @@ fn paths_eq(a: &std::path::Path, b: &std::path::Path) -> bool {
     a == b
 }
 
+/// 便携版主程序的规范命名：QingJi.exe 或 QingJi_vX.Y.Z.exe（不含 install/setup/安装）。
+pub fn is_portable_canonical(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    if !(n.ends_with(".exe") || n.ends_with(".exe.bin")) {
+        return false;
+    }
+    let base = n.trim_end_matches(".bin");
+    let core = base.strip_suffix(".exe").unwrap_or(base);
+    (core == "qingji" || is_qingji_versioned(core)) && !core.contains("install") && !core.contains("setup") && !name.contains("安装")
+}
+
+/// 判断 "qingji_v1.2.3" 这种「前缀 + _v + 纯数字点分」的形式
+fn is_qingji_versioned(core: &str) -> bool {
+    match core.strip_prefix("qingji_v") {
+        Some(v) => !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'),
+        None => false,
+    }
+}
+
 fn sanitize(name: &str) -> String {
     name.chars()
         .map(|c| match c {
@@ -100,6 +119,13 @@ fn pick_asset(assets: &[serde_json::Value], portable: bool) -> Option<(String, S
 
     if portable {
         // 便携版：必须是「可直接运行的主程序」，绝不能选到安装程序
+        /* 先认规范命名：QingJi.exe 与带版本号的 QingJi_vX.Y.Z.exe */
+        if let Some(i) = cands
+            .iter()
+            .position(|(n, _, _)| is_exe(n) && is_portable_canonical(n))
+        {
+            return Some(cands[i].clone());
+        }
         if let Some(i) = cands.iter().position(|(n, _, _)| lower(n) == "qingji.exe") {
             return Some(cands[i].clone());
         }
@@ -585,9 +611,25 @@ mod tests {
     }
 
     #[test]
-    fn empty_assets_returns_none() {
+    fn 空资产返回None() {
         assert!(pick_asset(&[], false).is_none());
-        assert!(pick_asset(&[], true).is_none());
+    }
+
+    #[test]
+    fn 带版本号的便携版命名被识别() {
+        assert!(is_portable_canonical("QingJi.exe"));
+        assert!(is_portable_canonical("QingJi_v1.2.3.exe"));
+        assert!(is_portable_canonical("QingJi_v1.2.3.exe.bin"));
+        assert!(!is_portable_canonical("QingJi-install_v1.2.3.exe"));
+        assert!(!is_portable_canonical("QingJi_v1.2.3_win64.zip"));
+        assert!(!is_portable_canonical("轻记安装程序_v1.2.3.exe"));
+        let list = vec![
+            asset("QingJi_v1.2.3.exe"),
+            asset("QingJi-install_v1.2.3.exe"),
+            asset("QingJi_v1.2.3_win64.zip"),
+        ];
+        assert_eq!(pick_asset(&list, true).unwrap().0, "QingJi_v1.2.3.exe");
+        assert_eq!(pick_asset(&list, false).unwrap().0, "QingJi-install_v1.2.3.exe");
     }
 
     #[test]

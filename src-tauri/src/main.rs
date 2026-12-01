@@ -586,6 +586,17 @@ fn spawn_desktop_watch(app: &AppHandle) {
 }
 
 /// 查询窗口物理位置/尺寸/缩放（钉住模式记忆位置用）
+/// 窗口当前是否真的可见（既没被隐藏也没被最小化）。
+/// 提醒通道选择用：主界面被隐藏/最小化时，「界面提醒」必须走系统通知或先把窗口唤回，
+/// 否则提醒只弹在看不见的窗口里。
+#[tauri::command]
+fn win_visible(app: AppHandle, label: String) -> bool {
+    match app.get_webview_window(&label) {
+        Some(w) => w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false),
+        None => false,
+    }
+}
+
 #[tauri::command]
 fn win_geo(app: AppHandle, label: String) -> Result<String, String> {
     let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
@@ -1213,7 +1224,7 @@ fn main() {
             timer_start, timer_end, timer_save_pos,
             app_version, update_check, update_download, update_apply, open_url,
             cloud_config, cloud_config_save, cloud_test, cloud_sync, cloud_status,
-            list_backups, restore_backup
+            list_backups, restore_backup, win_visible
         ])
         .setup(|app| {
             let handle = app.handle().clone();

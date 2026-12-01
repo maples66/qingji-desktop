@@ -568,19 +568,29 @@ setInterval(() => {
 }, 1000);
 
 /* ── 到点提醒：按「提醒方式」触发（消息 / 系统弹框 / 界面提醒） ── */
-function mainVisible() { return getMode() === "none"; }
-function fireNotify(n, style, late) {
+/* 主界面是否真的看得见：以窗口的实际可见/最小化状态为准（本地缓存，异步刷新） */
+let mainVis = true;
+async function mainVisibleNow() {
+  try { const v = await Bridge.winVisible("main"); if (v !== null && v !== undefined) mainVis = !!v; }
+  catch { mainVis = getMode() === "none"; }
+  return mainVis;
+}
+async function fireNotify(n, style, late) {
   const title = "轻记 · " + (n.title || "（无标题）");
   const body = (n.text || "到点了").slice(0, 120);
   const mark = late ? "（补发）" : "";
   try {
     if (style === "toast") { Bridge.notifyBalloon(title + mark, body, n.id); return; }
+    const vis = await mainVisibleNow();
     if (style === "popup") {
-      if (mainVisible()) { QW.showReminderPopup(n, () => { state.activeId = n.id; state.view = "all"; renderAll(); }); return; }
+      /* 界面提醒：窗口在后台/被隐藏时，先把主界面唤回前台再弹提醒框；唤不回则退化为系统通知 */
+      if (!vis) { try { await Bridge.showMain(); } catch {} }
+      const shown = vis || await mainVisibleNow();
+      if (shown) { QW.showReminderPopup(n, () => { state.activeId = n.id; state.view = "all"; renderAll(); }); return; }
       Bridge.notifyBalloon(title + mark, body, n.id); return;
     }
     /* msg */
-    if (mainVisible()) { QW.toastMsg("⏰ " + title + mark + "　" + body, "msg"); return; }
+    if (vis) { QW.toastMsg("⏰ " + title + mark + "　" + body, "msg"); return; }
     Bridge.notifyBalloon(title + mark, body, n.id);
   } catch (err) {
     Bridge.appendLog("提醒发送失败：" + (err && err.message || err));
@@ -602,8 +612,8 @@ function startReminderWatch() {
     getNotes: () => notes,
     getSettings: () => settings,
     saveSettings: st => { settings = st; persistSettings(true); },
-    canShow: style => style === "toast" ? true : mainVisible(),
-    onNotify: (n, style, late) => fireNotify(n, style, late),
+    canShow: () => true,          /* 不再因「看不见」而丢弃提醒；通道由 fireNotify 选择 */
+    onNotify: async (n, style, late) => fireNotify(n, style, late),
     logError: msg => Bridge.appendLog(msg)
   });
 }

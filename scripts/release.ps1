@@ -69,8 +69,11 @@ $appExe = Join-Path $root "src-tauri\target\release\qingji.exe"
 $relDir = Join-Path $root "release"
 New-Item -ItemType Directory -Force -Path $relDir | Out-Null
 
-Copy-Item $appExe (Join-Path $relDir "QingJi.exe") -Force
-Write-Host ("  portable exe: " + [math]::Round((Get-Item $appExe).Length / 1MB, 2) + " MB")
+# 便携版文件名带版本号（更新器同时识别 QingJi.exe 与 QingJi_vX.Y.Z.exe）
+$portableName = "QingJi_v${Version}.exe"
+$portableOut = Join-Path $relDir $portableName
+Copy-Item $appExe $portableOut -Force
+Write-Host ("  portable exe: " + $portableName + "  " + [math]::Round((Get-Item $portableOut).Length / 1MB, 2) + " MB")
 
 # ---------- 3. build the installer with csc (no network needed) ----------
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -104,9 +107,11 @@ $zip = Join-Path $relDir $zipName
 # Prune ONLY previous release archives (never the exe/installer just built above).
 Get-ChildItem $relDir -Filter "QingJi_v*_win64.zip" | Remove-Item -Force
 Get-ChildItem $relDir -Filter "QingJi-install_v*.exe" | Where-Object { $_.FullName -ne $installerOut } | Remove-Item -Force
+Get-ChildItem $relDir -Filter "QingJi_v*.exe" | Where-Object { $_.FullName -ne $portableOut } | Remove-Item -Force
+Get-ChildItem $relDir -Filter "QingJi.exe" | Remove-Item -Force
 
 $notes = Join-Path $relDir "release-notes.txt"
-$zipItems = @(Join-Path $relDir "QingJi.exe"), $installerOut
+$zipItems = @($portableOut), $installerOut
 if (Test-Path $notes) { $zipItems += $notes }
 Compress-Archive -Path $zipItems -DestinationPath $zip -CompressionLevel Optimal
 if (-not (Test-Path $zip)) { throw "zip creation failed" }
@@ -151,7 +156,7 @@ Write-Host ""
 Write-Host "NEXT (manual, ~30s):" -ForegroundColor Green
 Write-Host "  1) Open  https://github.com/maples66/qingji-desktop/releases/new?tag=v$Version"
 Write-Host "  2) Drag in: $relDir"
-Write-Host "       - QingJi.exe                  (portable)"
+  Write-Host "       - $portableName    (portable)"
 Write-Host "       - $installerName    (installer)"
 Write-Host "       - $zipName           (all three)"
 Write-Host "  3) Publish release  -> users on older versions now get prompted in-app."

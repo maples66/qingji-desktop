@@ -78,6 +78,11 @@
   function onTimerShow(cb) {
     if (hasTauri() && T.event) { T.event.listen("timer-show", e => { try { cb(e.payload); } catch {} }); }
   }
+  /* 窗口是否真的可见（未隐藏且未最小化） */
+  async function winVisible(label) {
+    if (hasTauri()) { try { return await T.core.invoke("win_visible", { label: label || "main" }); } catch { return null; } }
+    return null;
+  }
   async function winGeo(label) {
     if (hasTauri()) return T.core.invoke("win_geo", { label: label || null });
     return JSON.stringify({});
@@ -202,5 +207,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
 })();

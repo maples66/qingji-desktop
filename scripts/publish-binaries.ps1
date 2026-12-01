@@ -28,7 +28,7 @@ Set-Location $root
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be like 1.2.1" }
 
 $relDir = Join-Path $root "release"
-$files = @("QingJi.exe", "QingJi-install_v$Version.exe", "release-notes.txt") |
+$files = @("QingJi_v${Version}.exe", "QingJi-install_v$Version.exe", "release-notes.txt") |
   Where-Object { Test-Path (Join-Path $relDir $_) }
 if (-not $files) { throw "no binaries found in release\ for v$Version" }
 

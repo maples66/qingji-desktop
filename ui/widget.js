@@ -336,15 +336,17 @@
     if (!ts) return "";
     const d = new Date(ts), now = new Date();
     const p = x => String(x).padStart(2, "0");
-    const dayDiff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
+    /* 注意方向：d 在过去，所以「几天前」= 今天零点 - d 零点（dayDiff 本身是负数） */
+    const daysAgo = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
     const min = Math.floor((now - d) / 60000);
     if (min < 1) return "刚刚";
     if (min < 60) return `${min} 分钟前`;
     const hour = Math.floor(min / 60);
-    if (dayDiff <= 0 && hour < 24) return `${hour} 小时前`;
-    if (dayDiff === 1) return "昨天";
-    if (dayDiff === 2) return "前天";
-    if (dayDiff < 7) return `${dayDiff} 天前`;
+    if (daysAgo <= 0) return `${hour} 小时前`;
+    if (hour < 24) return `${hour} 小时前`;
+    if (daysAgo === 1) return "昨天";
+    if (daysAgo === 2) return "前天";
+    if (daysAgo < 7) return `${daysAgo} 天前`;
     if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())}`;
   }
@@ -374,6 +376,22 @@
   }
   /* 关键元信息：只保留一条最有用的上下文
      优先级：已逾期 / 截止 > 下一次重复 > 分类 + 最近修改 */
+  /* 今天（本重复日）的提醒时刻；不是重复日则返回 null */
+  function todayOccurrence(n) {
+    if (!isRepeating(n)) return null;
+    const mins = timeOf(n), h = Math.floor(mins / 60), m = mins % 60;
+    const d = new Date(); d.setHours(h, m, 0, 0);
+    return matchDay(n, d) ? d.getTime() : null;
+  }
+  /* 逾期时长文案：分钟 → 小时 → 天+小时 */
+  function overdueText(ts, now) {
+    const mins = Math.floor(((now || Date.now()) - ts) / 60000);
+    if (mins < 60) return `已逾期 ${Math.max(1, mins)} 分钟`;
+    const h = Math.floor(mins / 60);
+    if (h < 24) return `已逾期 ${h} 小时`;
+    return `已逾期 ${Math.floor(h / 24)} 天 ${h % 24} 小时`;
+  }
+
   function metaLine(n, cats, compact) {
     const done = effectiveDone(n);
     const repeating = isRepeating(n.freq);
@@ -390,15 +408,15 @@
     } else if (n.deadline) {
       const dl = new Date(n.deadline).getTime();
       if (!isNaN(dl)) {
-        if (dl < Date.now()) {
-          const h = Math.floor((Date.now() - dl) / 3600000);
-          return { text: h >= 1 ? `提醒已逾期 ${h} 小时` : "提醒已逾期", cls: "ni-meta-over" };
-        }
+        if (dl < Date.now()) return { text: overdueText(dl), cls: "ni-meta-over" };
         return { text: `提醒：${fmtDeadline(dl)}`, cls: "ni-meta-due" };
       }
     } else if (repeating && hasRemind) {
-      const nx = nextOccurrence(n, Date.now());
       const label = FREQ_LABEL[n.freq] || "重复";
+      /* 今天这个重复日的提醒时刻已过而仍未完成 → 红色标注逾期多久 */
+      const tOcc = todayOccurrence(n);
+      if (tOcc != null && Date.now() >= tOcc) return { text: overdueText(tOcc), cls: "ni-meta-over" };
+      const nx = nextOccurrence(n, Date.now());
       return { text: nx ? `提醒：${fmtDue(nx)} · ${label}` : `提醒：${label}`, cls: "ni-meta-rep" };
     }
     if (compact) return { text: "", cls: "" };
@@ -764,7 +782,7 @@
   }
 
   window.QW = {
-    isRepeating, timeOf, matchDay, nextOccurrence, currentOccurrence, resetMinsOf, nextDue, fmtDue, fmtDeadline,
+    isRepeating, timeOf, matchDay, nextOccurrence, currentOccurrence, resetMinsOf, todayOccurrence, overdueText, nextDue, fmtDue, fmtDeadline,
     effectiveDone, dueAt, freqSummary, freqLabelShort, remindOn, FREQ_LABEL, WD,
     live, undone, catName, doneBox, renderList, renderRead, quickNote, appendNote,
     summaryOf, metaLine, fmtAgo, openMenu, touchNote, bumpRev,
