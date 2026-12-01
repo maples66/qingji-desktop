@@ -1050,67 +1050,69 @@ function settingsHtml() {
     <div class="settings-body" id="settingsBody">${setTabHtml()}</div>`;
 }
 function setTabHtml() {
-  if (setTab === "general") return `
+  if (setTab === "general") {
+  const TIP_RESET = "默认布局：侧栏与列表宽度都随窗口宽度自动计算。列表宽度也可直接拖拽两栏之间的分隔线调整（230–360px），拖拽结果记在本机；点「恢复默认」清除本机记录。";
+  const TIP_SIDEW = "可填 190–260px；留空表示随窗口宽度自动计算。";
+  const TIP_LISTW = "可填 230–360px；留空表示随窗口自动。也可直接拖拽两栏之间的分隔线调整。";
+  const TIP_DENSITY = "标准：标题 + 一行正文摘要 + 一条关键状态。紧凑：只显示标题与必要状态。";
+  const numStyle = "width:78px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)";
+  return `
   <p class="set-note" style="margin-bottom:10px">本页所有设置<b>即时生效</b>，无需保存；改动会立即写入本机配置文件。</p>
   <div class="set-row"><span>主题</span>
     <select id="setTheme"><option value="auto" ${settings.theme === "auto" ? "selected" : ""}>跟随系统</option>
       <option value="light" ${settings.theme === "light" ? "selected" : ""}>浅色</option>
       <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>深色</option></select></div>
-  <div class="set-row"><span>界面缩放</span><span class="set-range"><input id="setZoom" type="range" min="90" max="130" step="5" value="${settings.uiScale}"><b class="mono" id="setZoomV"></b></span></div>
-  <div class="set-row"><span>恢复默认布局<small>把侧栏与列表宽度恢复为随窗口宽度自动计算；列表宽度可拖拽（230–360px），拖拽结果记在本机</small></span>
+  <div class="set-row"><span>界面缩放</span>
+    <span class="zoom-step"><button id="zoomMinus" type="button" aria-label="缩小">−</button><b class="mono" id="setZoomV"></b><button id="zoomPlus" type="button" aria-label="放大">＋</button></span></div>
+  <div class="set-row"><span>恢复默认布局<span class="set-q" data-tip="${esc(TIP_RESET)}" tabindex="0" aria-label="默认布局说明">?</span></span>
     <button class="btn-mini" id="btnResetLayout">恢复默认</button></div>
-  <div class="set-row"><span>侧栏宽度<small>190–260px，留空表示随窗口自动</small></span>
-    <span class="set-range"><input id="setSideW" type="number" min="190" max="260" step="2" placeholder="自动" style="width:78px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div>
-  <div class="set-row"><span>列表宽度<small>230–360px，留空表示随窗口自动；也可直接拖拽两栏之间的分隔线</small></span>
-    <span class="set-range"><input id="setListW" type="number" min="230" max="360" step="2" placeholder="自动" style="width:78px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div>
+  <div class="set-row"><span>侧栏宽度<span class="set-q" data-tip="${esc(TIP_SIDEW)}" tabindex="0" aria-label="侧栏宽度说明">?</span></span>
+    <span class="set-range"><input id="setSideW" type="number" min="190" max="260" step="2" placeholder="自动" style="${numStyle}" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div>
+  <div class="set-row"><span>列表宽度<span class="set-q" data-tip="${esc(TIP_LISTW)}" tabindex="0" aria-label="列表宽度说明">?</span></span>
+    <span class="set-range"><input id="setListW" type="number" min="230" max="360" step="2" placeholder="自动" style="${numStyle}" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div>
   <div class="set-row"><span>主界面「关闭」按钮的行为</span>
-    <select id="setClose"><option value="tray" ${settings.closeToTray ? "selected" : ""}>关闭到托盘（常驻）</option>
+    <select id="setClose"><option value="tray" ${settings.closeToTray ? "selected" : ""}>关闭到托盘</option>
       <option value="quit" ${!settings.closeToTray ? "selected" : ""}>直接退出程序</option></select></div>
-  <div class="set-row"><span>开机自动启动<small>在 Windows 登录后自动运行轻记并常驻托盘</small></span>
+  <div class="set-row"><span>开机自动启动</span>
     <span class="set-value" id="valAuto">—</span>
     <label class="switch"><input type="checkbox" id="setAuto"><i></i></label></div>
   <div class="set-row"><span>新建备忘默认频次</span>
     <select id="setFreq">${FREQ_OPTS.map(([v, l]) => `<option value="${v}" ${settings.freqDefault === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-  <div class="set-row"><span>默认提醒方式<small>新建备忘的提醒方式，可在每条备忘的「提醒」里单独改</small></span>
+  <div class="set-row"><span>默认提醒方式</span>
     <select id="setNotify">${QW.NOTIFY_MODES.map(([v, l]) => `<option value="${v}" ${(settings.defaultNotify || "msg") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-  <div class="set-row"><span>侧栏默认收起<small>下次打开主界面时左侧导航栏折叠为图标</small></span>
+  <div class="set-row"><span>侧栏默认收起</span>
     <span class="set-value" id="valSide">—</span>
     <label class="switch"><input type="checkbox" id="setSide" ${settings.sidebarCollapsed ? "checked" : ""}><i></i></label></div>
-  <div class="set-row"><span>显示班次倒计时<small>主界面 / 悬浮窗 / 钉屏顶部显示距上班、距下班的精确倒计时；点击倒计时可设置上下班时间</small></span>
+  <div class="set-row"><span>显示班次倒计时</span>
     <span class="set-value" id="valClock">—</span>
     <label class="switch"><input type="checkbox" id="setClock" ${settings.workClock && settings.workClock.enabled ? "checked" : ""}><i></i></label></div>
-  <div class="set-row"><span>列表显示方式<small>标准：标题 + 一行正文摘要 + 一条关键状态；紧凑：只显示标题与必要状态</small></span>
+  <div class="set-row"><span>列表显示方式<span class="set-q" data-tip="${esc(TIP_DENSITY)}" tabindex="0" aria-label="显示方式说明">?</span></span>
     <select id="setDensity"><option value="standard" ${(settings.listDensity || "standard") === "standard" ? "selected" : ""}>标准</option>
       <option value="compact" ${settings.listDensity === "compact" ? "selected" : ""}>紧凑</option></select></div>`;
+  }
   if (setTab === "float") return `
-  <div class="set-note" style="margin-bottom:10px">「悬浮窗」与「钉屏」互斥，同一时刻只会启用其一；启用任一都会自动收起主界面。</div>
-  <div class="set-row"><span>允许使用悬浮窗<small>关闭后「悬浮窗」按钮停用</small></span>
+  <div class="set-row"><span>允许使用悬浮窗</span>
     <span class="set-value" id="valDock">—</span>
     <label class="switch"><input type="checkbox" id="setDock" ${settings.dockEnabled ? "checked" : ""}><i></i></label></div>
-  <div class="set-row"><span>仅在桌面时显示悬浮窗<small>打开其他窗口时自动隐藏，回到桌面自动恢复</small></span>
+  <div class="set-row"><span>仅在桌面时显示悬浮窗<span class="set-q" data-tip="打开其他窗口时自动隐藏，回到桌面自动恢复" tabindex="0" aria-label="悬浮窗显示说明">?</span></span>
     <span class="set-value" id="valOnlyDesk">—</span>
     <label class="switch"><input type="checkbox" id="setOnlyDesk" ${settings.floatOnlyDesktop ? "checked" : ""}><i></i></label></div>
-  <div class="set-row"><span>悬浮窗所在屏幕<small>多显示器时，悬浮窗可跟随鼠标所在屏幕或固定在主屏；支持负坐标副屏与混合 DPI</small></span>
+  <div class="set-row"><span>悬浮窗所在屏幕<span class="set-q" data-tip="多显示器时，悬浮窗可跟随鼠标所在屏幕或固定在主屏；支持负坐标副屏与混合 DPI" tabindex="0" aria-label="屏幕选择说明">?</span></span>
     <select id="setPanelMonitor"><option value="cursor" ${(settings.panelMonitor || "cursor") === "cursor" ? "selected" : ""}>跟随鼠标所在屏幕</option>
       <option value="primary" ${settings.panelMonitor === "primary" ? "selected" : ""}>固定在主屏</option></select></div>
-  <div class="set-row"><span>钉屏便签显示方式<small>「仅桌面显示」：切到其它应用时自动隐藏，回到桌面恢复；「始终显示」：一直留在桌面上并置顶</small></span>
+  <div class="set-row"><span>钉屏便签显示方式<span class="set-q" data-tip="「仅桌面显示」：切到其它应用时自动隐藏，回到桌面恢复；「始终显示」：一直留在桌面上并置顶" tabindex="0" aria-label="钉屏显示说明">?</span></span>
     <select id="setStickDisplay"><option value="desktop" ${(settings.stick.displayMode || "desktop") === "desktop" ? "selected" : ""}>仅桌面显示</option>
       <option value="always" ${settings.stick.displayMode === "always" ? "selected" : ""}>始终显示</option></select></div>
-  <div class="set-row"><span>找不到钉屏便签？<small>随时点右下角托盘图标 → 「显示钉屏便签」即可恢复；也可以在这里直接唤出</small></span>
-    <button class="btn-mini" id="btnShowStick">立即显示</button></div>
-  <div class="set-note" style="margin-top:6px">钉屏便签默认只贴桌面（鼠标经过显形）；若选择了「始终显示」，它会一直置顶显示，可随时在托盘菜单里切回「仅桌面显示」。</div>`;
+  <div class="set-row"><span>找不到钉屏便签？<span class="set-q" data-tip="随时点右下角托盘图标 → 「显示钉屏便签」即可恢复；也可以在这里直接唤出" tabindex="0" aria-label="钉屏找回说明">?</span></span>
+    <button class="btn-mini" id="btnShowStick">立即显示</button></div>`;
   if (setTab === "data") return `
   <div class="set-sec">数据文件</div>
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
-  <div class="set-sec">备份导出文件夹</div>
-  <div class="set-path"><input id="setExportDir" placeholder="备份 / 导出的存放文件夹" value="${esc(settings.exportDir || "")}"><button class="btn-mini" id="btnPickDir"><i class="ic ic-folder"></i> 选择…</button><button class="btn-mini" id="btnOpenBackupDir"><i class="ic ic-folder"></i> 打开</button></div>
   <p class="set-note" style="margin-top:8px">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
   <div class="set-actions">
     <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 立即备份</button>
-    <button class="btn-mini" id="btnExport2"><i class="ic ic-export"></i> 导出 JSON</button>
-    <button class="btn-mini" id="btnImport2"><i class="ic ic-import"></i> 导入 JSON</button>
-  </div>
-  <div class="set-note" style="margin-top:12px">「立即备份」把备忘数据与配置各存一份带时间戳的 JSON；「导出 / 导入」用于跨设备迁移。<br>首次备份或导出时会询问存放位置，之后自动保存到该文件夹、不再打扰；也可在此手动修改路径。</div>`;
+    <button class="btn-mini" id="btnExport2"><i class="ic ic-export"></i> 导出数据</button>
+  </div>`;
   if (setTab === "cloud") {
   const cloudOn = !!cloudCfg.enabled;
   const secretTip = "登录 QQ 邮箱网页版开启 IMAP 并生成「授权码」（设置→账号与安全→安全设置→POP3/IMAP/SMTP/Exchange/CardDAV→服务生成授权码）";
@@ -1453,10 +1455,50 @@ function syncSetValues() {
   set("#valOnlyDesk", $("#setOnlyDesk") ? $("#setOnlyDesk").checked : false);
   set("#valCloud", $("#setCloudOn") ? ($("#setCloudOn").checked || !!cloudCfg.enabled) : false);
 }
+/* 通用「?」提示：浮层挂 body 顶层，悬停/聚焦/点击显示，不被弹窗或导航裁剪 */
+function bindTips() {
+  $$(".cloud-q, .set-q").forEach(q => {
+    if (q.dataset.tipBound) return;
+    q.dataset.tipBound = "1";
+    let tip = null;
+    const hide = () => { if (tip) { tip.remove(); tip = null; } q.classList.remove("on"); };
+    const show = () => {
+      if (tip) return;
+      tip = document.createElement("div");
+      tip.className = "cloud-tip";
+      tip.textContent = q.getAttribute("data-tip") || "";
+      document.body.appendChild(tip);
+      const r = q.getBoundingClientRect();
+      const tw = tip.offsetWidth, th = tip.offsetHeight;
+      let x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), innerWidth - tw - 8);
+      let y = r.bottom + 8;
+      if (y + th > innerHeight - 8) y = r.top - th - 8;
+      tip.style.left = Math.max(8, x) + "px";
+      tip.style.top = Math.max(8, y) + "px";
+      q.classList.add("on");
+    };
+    q.addEventListener("mouseenter", show);
+    q.addEventListener("mouseleave", hide);
+    q.addEventListener("focus", show);
+    q.addEventListener("blur", hide);
+    q.addEventListener("click", e => { e.stopPropagation(); tip ? hide() : show(); });
+    document.addEventListener("click", hide);
+  });
+}
+
 function bindTab() {
+  bindTips();
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };  on("#setTheme", "change", e => { settings.theme = e.target.value; persistSettings(true); applySettings(); });
-  on("#setZoom", "input", e => { $("#setZoomV").textContent = e.target.value + "%"; settings.uiScale = +e.target.value; applySettings(); });
-  on("#setZoom", "change", () => persistSettings(true));
+  const zoomSet = v => {
+    settings.uiScale = Math.max(90, Math.min(130, v));
+    const b = $("#setZoomV"); if (b) b.textContent = settings.uiScale + "%";
+    const mn = $("#zoomMinus"), mp = $("#zoomPlus");
+    if (mn) mn.disabled = settings.uiScale <= 90;
+    if (mp) mp.disabled = settings.uiScale >= 130;
+    applySettings(); persistSettings(true);
+  };
+  on("#zoomMinus", "click", () => zoomSet((settings.uiScale || 100) - 5));
+  on("#zoomPlus", "click", () => zoomSet((settings.uiScale || 100) + 5));
   on("#setClose", "change", e => { settings.closeToTray = e.target.value === "tray"; persistSettings(true); syncCloseHint(); });
   on("#setFreq", "change", e => { settings.freqDefault = e.target.value; persistSettings(true); });
   on("#setNotify", "change", e => { settings.defaultNotify = e.target.value; persistSettings(true); });
@@ -1518,24 +1560,8 @@ function bindTab() {
   if (dp) {
     Bridge.dataDir().then(p => { dp.value = p || "（未知）"; });
     on("#btnOpenData", "click", async () => { const p = await Bridge.dataDir(); if (p) Bridge.openFolder(p).catch(() => toast("无法打开文件夹")); });
-    on("#setExportDir", "change", e => { settings.exportDir = e.target.value.trim(); settings.backupAsked = true; persistSettings(true); });
-    on("#btnPickDir", "click", async () => {
-      let dir = null;
-      try { dir = await Bridge.pickFolder(); } catch { dir = null; }
-      if (dir) {
-        settings.exportDir = dir; settings.backupAsked = true; persistSettings(true);
-        const el = $("#setExportDir"); if (el) el.value = dir;
-        toast("已设置备份文件夹");
-      } else if (!hasTauriDialog()) toast("未能打开文件夹选择器，可在上方手动粘贴路径");
-    });
-    on("#btnOpenBackupDir", "click", async () => {
-      const dir = ($("#setExportDir") && $("#setExportDir").value.trim()) || settings.exportDir;
-      if (!dir) return toast("尚未设置备份文件夹");
-      Bridge.openFolder(dir).catch(() => toast("无法打开该文件夹"));
-    });
     on("#btnBackupNow", "click", () => runBackup("backup"));
     on("#btnExport2", "click", () => runBackup("export"));
-    on("#btnImport2", "click", () => $("#btnImport").click());
   }
   if (setTab === "cloud") bindCloudTab();
   if (setTab === "about") {
@@ -1579,28 +1605,19 @@ addEventListener("keydown", e => {
   else if (e.key === "Escape" && !$("#modal").hidden) closeModal();
 });
 /* ── 备份 / 下载：首次询问存放位置，之后自动沿用；可在设置里手动改 ── */
-async function resolveBackupDir() {
-  const inp = document.querySelector("#setExportDir");
-  const typed = inp && inp.value.trim();
-  if (typed && typed !== settings.exportDir) { settings.exportDir = typed; settings.backupAsked = true; persistSettings(true); }
-  if (settings.exportDir) return settings.exportDir;          /* 已有路径：静默沿用 */
-  if (!settings.backupAsked) {                                  /* 第一次：询问一次 */
-    settings.backupAsked = true; persistSettings(true);
-    let dir = null;
-    try { dir = await Bridge.pickFolder(); } catch { dir = null; }
-    if (dir) { settings.exportDir = dir; persistSettings(true); return dir; }
-    toast("未选择存放位置，可在「设置 → 数据」里手动指定");
-    return null;
-  }
-  toast("尚未设置备份路径，可在「设置 → 数据」里手动指定");
-  return null;
+/* 备份 / 导出每次都弹出路径选择（不再记忆默认目录） */
+async function pickBackupDir() {
+  let dir = null;
+  try { dir = await Bridge.pickFolder(); } catch { dir = null; }
+  if (!dir) { toast("未选择文件夹，已取消"); return null; }
+  return dir;
 }
 function stampName(prefix) {
   const d = new Date(), p = n => String(n).padStart(2, "0");
   return `${prefix}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
 }
 async function runBackup(kind) {
-  const dir = await resolveBackupDir();
+  const dir = await pickBackupDir();
   if (!dir) return;
   try {
     if (kind === "export") {
@@ -1619,51 +1636,6 @@ async function runBackup(kind) {
   }
 }
 $("#btnExport").onclick = () => runBackup("export");
-$("#btnImport").onclick = () => $("#importFile").click();
-$("#importFile").addEventListener("change", async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try {
-    const d = JSON.parse(await f.text());
-    if (!Array.isArray(d.notes)) throw 0;
-    const ids = new Set(notes.map(n => n.id));
-    const inc = d.notes.filter(n => n && n.id && !ids.has(n.id)).map(n => window.QD.migrateNote(n));
-    const dup = d.notes.length - inc.length;
-    const newCats = Array.isArray(d.cats) ? d.cats.filter(c => c && c.id && !cats.some(x => x.id === c.id)) : [];
-    /* 导入前先做快照，并明确「合并 / 替换」两种模式与影响范围 */
-    const snapshot = { at: Date.now(), data: JSON.parse(JSON.stringify({ version: 2, notes, cats })) };
-    localStorage.setItem("qingji.importSnapshot", JSON.stringify(snapshot));
-    openModal("导入预览",
-      `<p style="font-size:13px;color:var(--ink-2);line-height:1.8">
-        文件中的备忘：<b>${d.notes.length}</b> 条<br>
-        其中新增：<b>${inc.length}</b> 条，已存在（ID 重复）：<b>${dup}</b> 条<br>
-        新增分类：<b>${newCats.length}</b> 个<br>
-        导入前已自动创建当前数据快照（保存在本机，可随时恢复）。</p>
-      <p style="font-size:13px;color:var(--ink-3);margin-top:10px">选择导入方式：</p>
-      <div class="demo-row" style="margin-top:8px">
-        <button class="btn-mini" id="impMerge">合并导入（保留现有）</button>
-        <button class="btn-mini btn-danger" id="impReplace">完全替换（不可撤销）</button>
-      </div>`,
-      null, null, { customBind: true, cancelText: "取消" });
-    const doImport = (mode) => {
-      if (mode === "replace") {
-        notes = d.notes.map(n => window.QD.migrateNote(n));
-        cats = Array.isArray(d.cats) ? d.cats.slice() : cats;
-      } else {
-        notes = notes.concat(inc);
-        cats = cats.concat(newCats);
-      }
-      persist(true); renderAll();
-      toast(mode === "replace" ? `已替换导入 ${d.notes.length} 条备忘` : `已导入 ${inc.length} 条备忘`);
-      closeModal();
-    };
-    setTimeout(() => {
-      const m = document.getElementById("impMerge"), r = document.getElementById("impReplace");
-      if (m) m.onclick = () => doImport("merge");
-      if (r) r.onclick = () => doImport("replace");
-    }, 0);
-  } catch { toast("文件无法解析：请选择轻记导出的 JSON"); }
-  e.target.value = "";
-});
 
 /* ── 并发编辑冲突：另一窗口更新了同一条备忘 ── */
 function showConflictDialog(list) {

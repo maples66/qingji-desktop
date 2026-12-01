@@ -27,8 +27,6 @@
       sideW: null,             /* 侧栏宽度（null=随断点自动） */
       panelMonitor: "cursor",  /* 悬浮窗所在屏：cursor=跟随鼠标所在屏 | primary=主屏 */
       listDensity: "standard", /* 列表密度：standard=标准（含摘要与关键元信息）| compact=紧凑 */
-      exportDir: "",            /* 备份导出文件夹（空=用系统下载） */
-      backupAsked: false,       /* 是否已就备份路径询问过用户（首次询问后不再主动问） */
       lastBackup: null,         /* 上次备份时间戳 */
       stick: { opacity: 45, onTop: false, pinned: false, x: null, y: null, w: 380, h: 440, displayMode: "desktop" },
       workClock: { enabled: false, on: "09:00", off: "18:00" }  /* 班次倒计时 */

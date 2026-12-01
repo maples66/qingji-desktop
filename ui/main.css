@@ -404,3 +404,23 @@ body.resizing *{cursor:col-resize !important}
   background:var(--bg-card,#fff); color:var(--ink,#26241F); border:1px solid var(--line);
   font-size:12px; line-height:1.7; letter-spacing:.3px; box-shadow:0 4px 16px rgba(38,36,31,.08);
   pointer-events:none; }
+
+
+/* 设置页通用「?」提示（与云存储共用同一浮层实现） */
+.cloud-q, .set-q { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px;
+  margin-left:6px; border-radius:50%; font-size:11px; line-height:1; cursor:help; user-select:none;
+  border:1px solid var(--line); color:var(--ink2,#918D85); background:var(--bg-app); position:relative; outline:none;
+  vertical-align:middle; }
+.cloud-q:hover, .cloud-q:focus, .cloud-q.on,
+.set-q:hover, .set-q:focus, .set-q.on { color:var(--accent,#B2563A); border-color:var(--accent,#B2563A); }
+.cloud-tip { position:fixed; z-index:99999; max-width:320px; padding:10px 12px; border-radius:6px;
+  background:var(--bg-card,#fff); color:var(--ink,#26241F); border:1px solid var(--line);
+  font-size:12px; line-height:1.7; letter-spacing:.3px; }
+
+/* 界面缩放：- 数值 + 步进按钮（拖动进度条会让窗口明显抖动，改为点击式） */
+.zoom-step { display:inline-flex; align-items:center; gap:8px; }
+.zoom-step button { width:26px; height:26px; border-radius:4px; border:1px solid var(--line);
+  background:transparent; color:var(--ink,#26241F); font-size:15px; line-height:1; cursor:pointer; }
+.zoom-step button:hover { background:#F5F5F5; }
+.zoom-step button:disabled { opacity:.35; cursor:default; }
+.zoom-step b { min-width:46px; text-align:center; font-weight:500; }
