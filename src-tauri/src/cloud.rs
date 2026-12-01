@@ -242,7 +242,12 @@ pub fn fetch_latest_on<S: Read + Write>(
     folder: &str,
 ) -> Result<Option<Envelope>, String> {
     let enc = utf7::encode(folder);
-    let count = conn.select(&enc).map_err(|e| e.to_string())?;
+    // 云端文件夹还不存在（QQ 邮箱不会因 APPEND 自动建）→ 视为云端无数据
+    let count = match conn.select(&enc) {
+        Ok(c) => c,
+        Err(crate::imap::ImapError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     if count == 0 {
         return Ok(None);
     }
@@ -272,6 +277,10 @@ pub fn push_on<S: Read + Write>(
 ) -> Result<(), String> {
     let enc = utf7::encode(folder);
     let mail = build_mail(env);
+    // 文件夹不存在时先创建（QQ 邮箱：SELECT/APPEND 到不存在的文件夹会报 NONEXISTENT）
+    if let Err(crate::imap::ImapError::NotFound(_)) = conn.select(&enc) {
+        conn.create(&enc).map_err(|e| e.to_string())?;
+    }
     conn.append(&enc, &mail).map_err(|e| e.to_string())?;
     // 清理旧封包，避免邮箱里堆积
     let _ = conn.select(&enc);
@@ -414,6 +423,8 @@ mod mock_server_tests {
     struct MockMailbox {
         mails: Vec<String>,
         deleted: Vec<u32>,
+        /// 云端文件夹是否存在（模拟 QQ 邮箱：不存在时 SELECT/APPEND 返回 NO）
+        folder_exists: bool,
     }
 
     fn send(raw: &mut TcpStream, s: &str) {
@@ -460,9 +471,26 @@ mod mock_server_tests {
                     continue;
                 }
                 if upper.contains(" SELECT ") {
-                    let n = mailbox.lock().unwrap().mails.len();
+                    let mb = mailbox.lock().unwrap();
+                    if !mb.folder_exists {
+                        drop(mb);
+                        send(&mut raw, &format!("{} NO [NONEXISTENT] Folder not exist!\r\n", tag));
+                        continue;
+                    }
+                    let n = mb.mails.len();
+                    drop(mb);
                     send(&mut raw, &format!("* {} EXISTS\r\n", n));
                     send_ok(&mut raw, &tag, "[READ-WRITE] SELECT done");
+                    continue;
+                }
+                if upper.contains(" CREATE ") {
+                    let mut mb = mailbox.lock().unwrap();
+                    if mb.folder_exists {
+                        send(&mut raw, &format!("{} NO Folder already exists\r\n", tag));
+                    } else {
+                        mb.folder_exists = true;
+                        send_ok(&mut raw, &tag, "CREATE done");
+                    }
                     continue;
                 }
                 if upper.contains(" SEARCH ") || upper.ends_with(" SEARCH") {
@@ -509,6 +537,11 @@ mod mock_server_tests {
                     continue;
                 }
                 if upper.contains(" APPEND ") {
+                    // 模拟 QQ 邮箱：文件夹不存在时拒绝 APPEND
+                    if !mailbox.lock().unwrap().folder_exists {
+                        send(&mut raw, &format!("{} NO [NONEXISTENT] Folder not exist!\r\n", tag));
+                        continue;
+                    }
                     // RFC 3501：先发继续请求，再按长度精确读取字面量
                     send(&mut raw, "+ Ready for literal data\r\n");
                     let n: usize = t
@@ -571,7 +604,7 @@ mod mock_server_tests {
     fn 登录失败给出原因() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
-        spawn_mock(l, Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![] })), "badcode");
+        spawn_mock(l, Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![], folder_exists: false })), "badcode");
         let mut c = connect(&addr);
         c.send_id("QingJi", "test").unwrap();
         let err = c.login("u@qq.com", "badcode").unwrap_err();
@@ -582,7 +615,7 @@ mod mock_server_tests {
     fn 云端为空时上传_再下载往返() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
-        let mb = Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![] }));
+        let mb = Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![], folder_exists: false }));
         spawn_mock(l, mb.clone(), "never");
         let mut c = connect(&addr);
         c.send_id("QingJi", "test").unwrap();
@@ -610,7 +643,7 @@ mod mock_server_tests {
     fn 多封时取更新时间最新() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
-        let mb = Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![] }));
+        let mb = Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![], folder_exists: true }));
         spawn_mock(l, mb.clone(), "never");
         let mut c = connect(&addr);
         c.send_id("Q", "1").unwrap();
@@ -622,5 +655,29 @@ mod mock_server_tests {
         }
         let got = fetch_latest_on(&mut c, "轻记云存储").unwrap().unwrap();
         assert_eq!(got.updated, 900, "应按 updated 取最新");
+    }
+
+    #[test]
+    fn 文件夹不存在时自动创建后上传() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let mb = Arc::new(Mutex::new(MockMailbox { mails: vec![], deleted: vec![], folder_exists: false }));
+        spawn_mock(l, mb.clone(), "never");
+        let mut c = connect(&addr);
+        c.send_id("Q", "1").unwrap();
+        c.login("u", "p").unwrap();
+
+        // 文件夹不存在：fetch 视为云端无数据（而非报错）
+        assert!(fetch_latest_on(&mut c, "轻记云存储").unwrap().is_none());
+
+        // push 会先 CREATE 再 APPEND
+        let env = Envelope { updated: 50, version: 1, notes: json!({"notes":[{"id":"a","title":"首条"}],"cats":[]}) };
+        push_on(&mut c, "轻记云存储", &env).unwrap();
+
+        assert!(mb.lock().unwrap().folder_exists, "文件夹应被自动创建");
+        assert_eq!(mb.lock().unwrap().mails.len(), 1, "封包应已写入");
+        let got = fetch_latest_on(&mut c, "轻记云存储").unwrap().unwrap();
+        assert_eq!(got.updated, 50);
+        assert_eq!(got.notes["notes"][0]["title"], "首条");
     }
 }

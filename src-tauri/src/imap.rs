@@ -374,6 +374,19 @@ impl<S: Read + Write> ImapConn<S> {
         Ok(out)
     }
 
+    /// 创建文件夹（已存在时服务器一般返回 NO，调用方需容忍）
+    pub fn create(&mut self, mailbox: &str) -> Result<()> {
+        let (status, _) = self.cmd(&format!("CREATE {}", quote(mailbox)))?;
+        if !status.starts_with("OK") {
+            return Err(ImapError::Protocol(format!(
+                "无法创建文件夹「{}」：{}",
+                utf7::decode(mailbox),
+                status
+            )));
+        }
+        Ok(())
+    }
+
     /// 选定文件夹
     pub fn select(&mut self, mailbox: &str) -> Result<u32> {
         let (status, resp) = self.cmd(&format!("SELECT {}", quote(mailbox)))?;
