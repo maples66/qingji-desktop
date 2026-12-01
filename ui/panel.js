@@ -273,6 +273,7 @@ QW.mountWorkClock($("#phClock"), {
   });
   Bridge.onDockReinit(() => { settings.activeMode = "dock"; persistSettings(); reload(); if (state === "hidden") setState("peek", true); markExplicit(6000); });
   Bridge.onDesktopVisible(v => { desktopVisible = v; syncWants(); });
+  Bridge.onAppTick(() => { try { render(); } catch {} });   /* 心跳：重算「已逾期」等时间文案 */
   syncWants();
   QW.enableAltDrag("panel");
 })();

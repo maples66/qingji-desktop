@@ -570,6 +570,20 @@ fn is_desktop_foreground(app: &AppHandle) -> bool {
 #[cfg(not(windows))]
 fn is_desktop_foreground(_app: &AppHandle) -> bool { true }
 
+/// 心跳：每 20 秒向所有窗口发一次 `app-tick`。
+/// 提醒检测与「已逾期」文案原本只靠主窗口的 setInterval，而窗口被隐藏/最小化后
+/// WebView2 会对隐藏页面做后台定时器节流甚至冻结，导致到点不提醒、界面显示旧时间。
+/// Rust 线程不受节流影响，事件送达后页面的回调会正常执行。
+fn spawn_heartbeat(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(20_000));
+        for w in handle.webview_windows().values() {
+            let _ = w.emit("app-tick", "");
+        }
+    });
+}
+
 fn spawn_desktop_watch(app: &AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -1272,6 +1286,7 @@ fn main() {
                 }
             }
             spawn_desktop_watch(app.handle());
+            spawn_heartbeat(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

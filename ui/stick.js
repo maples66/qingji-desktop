@@ -257,6 +257,7 @@ QW.mountWorkClock($("#shClock"), {
   });
   Bridge.onStickShow(() => { settings.activeMode = "stick"; persistSettings(); reload(); winVisible = true; Bridge.winShow("stick", true); markExplicit(6000); });
   Bridge.onDesktopVisible(v => { desktopVisible = v; syncVis(); });
+  Bridge.onAppTick(() => { try { render(); } catch {} });   /* 心跳：重算「已逾期」等时间文案 */
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => reload());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { persistData(true); persistSettings(true); return; }

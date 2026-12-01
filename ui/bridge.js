@@ -187,6 +187,10 @@
   function onDesktopVisible(cb) {
     if (hasTauri() && T.event) { T.event.listen("desktop-visible", e => cb(!!e.payload)); }
   }
+  /* Rust 心跳（每 20 秒）：窗口被隐藏/最小化时 JS 定时器会被节流，靠它补跑提醒与刷新时间 */
+  function onAppTick(cb) {
+    if (hasTauri() && T.event) { T.event.listen("app-tick", () => cb()); }
+  }
   function onWinShown(cb) {
     if (hasTauri() && T.event) { T.event.listen("win-shown", () => cb()); }
   }
@@ -207,5 +211,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
 })();

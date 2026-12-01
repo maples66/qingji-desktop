@@ -616,6 +616,15 @@ function startReminderWatch() {
     onNotify: async (n, style, late) => fireNotify(n, style, late),
     logError: msg => Bridge.appendLog(msg)
   });
+  /* 心跳：窗口在后台时 JS 定时器会被节流，这里由 Rust 定时驱动补跑一次 */
+  Bridge.onAppTick(() => {
+    try { reminderWatcher && reminderWatcher.tick(); } catch {}
+    /* 「已逾期 / 提醒 / 更新」按当前时刻重算；正在编辑时不打扰输入 */
+    const ae = document.activeElement;
+    const editing = ae && (ae.id === "edTitle" || ae.id === "edText");
+    renderList();
+    if (!editing) renderEditor();
+  });
 }
 /* ── 完成状态切换（各视图共用） ── */
 function toggleDone(id) {
