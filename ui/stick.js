@@ -92,10 +92,19 @@ document.addEventListener("pointercancel", scheduleRemember);
 setInterval(() => { if (winVisible) remember(); }, 1500);
 
 /* ── 显隐：模式为 stick 时显示；「仅桌面显示」下需当前台是桌面，「始终显示」则一直留在桌面上 ── */
+/* 用户通过托盘 / 主界面按钮主动要求显示时，给一段宽限期：
+   此刻前台往往是刚被最小化的其它程序而非桌面，若立刻按「非桌面」判定会把便签藏回去，
+   表现为「点了没反应 / 闪一下就没了」。便签本身不置顶，宽限期内也不会挡住别的应用。 */
+let explicitUntil = 0, explicitT = null;
+function markExplicit(ms) {
+  explicitUntil = Date.now() + ms;
+  clearTimeout(explicitT);
+  explicitT = setTimeout(syncVis, ms + 200);   /* 宽限期结束后重新按桌面状态收敛 */
+}
 function shouldShow() {
   if (settings.activeMode !== "stick") return false;
   if ((settings.stick.displayMode || "desktop") === "always") return true;
-  return desktopVisible;
+  return desktopVisible || Date.now() < explicitUntil;
 }
 function syncVis() {
   const show = shouldShow();
@@ -220,10 +229,10 @@ QW.mountWorkClock($("#shClock"), {
   Bridge.onWinShown(() => { if (settings.stick.x) restore(); applyOpacity(); render(); });
   Bridge.onModeChanged(mode => {
     settings.activeMode = mode;
-    if (mode === "stick") { reload(); winVisible = true; Bridge.winShow("stick", true); }
+    if (mode === "stick") { reload(); winVisible = true; Bridge.winShow("stick", true); markExplicit(6000); }
     else { winVisible = false; }
   });
-  Bridge.onStickShow(() => { settings.activeMode = "stick"; persistSettings(); reload(); winVisible = true; Bridge.winShow("stick", true); });
+  Bridge.onStickShow(() => { settings.activeMode = "stick"; persistSettings(); reload(); winVisible = true; Bridge.winShow("stick", true); markExplicit(6000); });
   Bridge.onDesktopVisible(v => { desktopVisible = v; syncVis(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => reload());
   document.addEventListener("visibilitychange", () => {

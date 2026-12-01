@@ -16,6 +16,14 @@ const GEO = {
 let notes = [], cats = [], settings = defaultSettings(), lastSent = null;
 let state = "hidden", desktopVisible = true, lastSwitch = Date.now(), collapseT = null;
 let geoLock = false, geoQueue = null, readId = null;
+/* 用户主动要求显示悬浮窗时的宽限期：此刻前台可能刚被切到别的应用（非桌面），
+   若立刻按「非桌面」判定会把把手藏掉，表现为「点了没反应 / 闪一下就没了」 */
+let explicitUntil = 0, explicitT = null;
+function markExplicit(ms) {
+  explicitUntil = Date.now() + ms;
+  clearTimeout(explicitT);
+  explicitT = setTimeout(syncWants, ms + 200);
+}
 
 /* ── 几何：合并连续请求，一请求在途时只保留最新目标 ── */
 function applyGeo() { geoQueue = GEO[state]; if (!geoLock) flushGeo(); }
@@ -43,7 +51,7 @@ function setState(s, force) {
 }
 function wanted() {              /* 悬浮窗是否应出现：模式为 dock + 总开关 + 仅桌面判定 */
   const onlyDesk = settings.floatOnlyDesktop;
-  return settings.dockEnabled && settings.activeMode === "dock" && (!onlyDesk || desktopVisible);
+  return settings.dockEnabled && settings.activeMode === "dock" && (!onlyDesk || desktopVisible || Date.now() < explicitUntil);
 }
 function syncWants() {
   if (!wanted()) { if (state !== "hidden") setState("hidden", true); }
@@ -244,10 +252,10 @@ QW.mountWorkClock($("#phClock"), {
   Bridge.onModeChanged(mode => {
     settings.activeMode = mode;
     reload();   /* 重新读取最新数据，确保手动改回未完成的备忘即时出现 */
-    if (mode === "dock") { if (state === "hidden") setState("peek", true); }
+    if (mode === "dock") { if (state === "hidden") setState("peek", true); markExplicit(6000); }
     else { if (state !== "hidden") setState("hidden", true); }
   });
-  Bridge.onDockReinit(() => { settings.activeMode = "dock"; persistSettings(); reload(); if (state === "hidden") setState("peek", true); });
+  Bridge.onDockReinit(() => { settings.activeMode = "dock"; persistSettings(); reload(); if (state === "hidden") setState("peek", true); markExplicit(6000); });
   Bridge.onDesktopVisible(v => { desktopVisible = v; syncWants(); });
   syncWants();
   QW.enableAltDrag("panel");

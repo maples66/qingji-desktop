@@ -41,6 +41,16 @@ $pkg = Join-Path $root "package.json"
 Set-FirstVersion $conf '("version"\s*:\s*"[^"]*")' $Version
 Set-FirstVersion $pkg   '("version"\s*:\s*"[^"]*")' $Version
 # Cargo.toml: only the first line-start `version = "x.y.z"` (the [package] one), never a dependency's.
+# Installer wizard shows its own version string; keep it in sync.
+$installerCs = Join-Path $root "installer\QingJiInstaller.cs"
+if (Test-Path $installerCs) {
+  $txt = [System.IO.File]::ReadAllText($installerCs, [System.Text.UTF8Encoding]::new($false))
+  $txt2 = $txt -replace 'Version = "d+.d+.d+"', ('Version = "' + $Version + '"')
+  if ($txt2 -ne $txt) {
+    [System.IO.File]::WriteAllText($installerCs, $txt2, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "  bumped: installer/QingJiInstaller.cs"
+  }
+}
 Set-FirstVersion $cargo '(?m)^version = "[^"]*"' $Version
 
 Write-Host "  bumped: tauri.conf.json / package.json / Cargo.toml -> $Version"

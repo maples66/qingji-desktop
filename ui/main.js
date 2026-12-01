@@ -627,7 +627,8 @@ function setMode(m) {
   settings.activeMode = m;
   persistSettings(true);
   Bridge.applyMode(m);                    /* 由 Rust 定向通知并直接显隐浮窗，保证可靠 + 互斥 */
-  if (m !== "none") { if (win) win.hide(); }   /* 启用任一浮窗 → 自动隐藏主界面 */
+  /* 启用任一浮窗 → 自动隐藏主界面（走 win_show：先取消最小化再隐藏，避免留下屏幕外的夹缝状态） */
+  if (m !== "none") { Bridge.winShow("main", false); }
   refreshModeButtons();
 }
 
@@ -744,7 +745,7 @@ $("#btnMax").onclick = () => win && win.toggleMaximize();
 $("#btnClose").onclick = async () => {
   persist(true);
   if (!settings.closeToTray) { if (win) await Bridge.quit(); return; }
-  if (win) { await win.hide(); } else { document.getElementById("app").style.display = "none"; }
+  if (win) { await Bridge.winShow("main", false); } else { document.getElementById("app").style.display = "none"; }
   toast(getMode() !== "none" ? "已关闭到托盘，浮窗仍在桌面" : "已关闭到托盘（右下角图标可找回）");
 };
 $("#btnDock").onclick = () => {
@@ -1770,5 +1771,5 @@ addEventListener("focus", () => { refreshModeButtons(); });
   /* 「打开软件时同步」：启动后静默把新数据端同步到旧数据端（两端一致则不触发） */
   if (cloudCfg.enabled && cloudCfg.intervalMin === 1001) cloudDoSync(null, true);
   /* 上次退出时若处于浮窗模式：不重新弹出主界面，交给悬浮窗/钉屏 */
-  if (getMode() !== "none" && win) { try { await win.hide(); } catch {} }
+  if (getMode() !== "none") { try { await Bridge.winShow("main", false); } catch {} }
 })();

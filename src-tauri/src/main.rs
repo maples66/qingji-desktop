@@ -63,6 +63,22 @@ fn store_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.joi
 /// 用户习惯配置文件（浮窗位置、钉屏透明度/位置、主题等）
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.join("qingji.config.json")) }
 
+/// 把当前浮窗模式写进配置文件（保留其它字段）。
+/// 托盘菜单切换模式时前端窗口可能处于隐藏状态、收不到广播，
+/// 因此由后端统一落盘，保证「配置 = 实际模式」。
+fn persist_active_mode(app: &AppHandle, mode: &str) -> Result<(), String> {
+    let path = config_path(app)?;
+    let raw = fs::read_to_string(&path).unwrap_or_default();
+    let mut root: serde_json::Value =
+        serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+    if !root.is_object() {
+        root = serde_json::json!({});
+    }
+    root["activeMode"] = serde_json::json!(mode);
+    fs::write(&path, serde_json::to_string(&root).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn data_load(app: AppHandle) -> Result<String, String> {
     Ok(fs::read_to_string(store_path(&app)?).unwrap_or_default())
@@ -143,6 +159,33 @@ fn data_save(app: AppHandle, window: WebviewWindow, payload: String, force: Opti
         }
     }
     Ok(serde_json::json!({ "ok": true, "conflicts": conflicts, "resolved": resolved }).to_string())
+}
+
+#[cfg(test)]
+mod revive_tests {
+    use super::needs_revive;
+
+    #[test]
+    fn 最小化占位坐标需要复活() {
+        assert!(needs_revive(-32000, -32000, 160, 28));
+        assert!(needs_revive(-30001, 100, 1080, 624));
+        assert!(needs_revive(100, -30001, 1080, 624));
+    }
+
+    #[test]
+    fn 尺寸退化需要复活() {
+        assert!(needs_revive(100, 100, 0, 0));
+        assert!(needs_revive(100, 100, 60, 400));
+        assert!(needs_revive(100, 100, 400, 60));
+    }
+
+    #[test]
+    fn 正常几何不需要复活() {
+        assert!(!needs_revive(120, 80, 1080, 640));
+        assert!(!needs_revive(0, 0, 380, 440));
+        /* 负坐标副屏（合法）不该被判定为异常 */
+        assert!(!needs_revive(-1920, 100, 380, 440));
+    }
 }
 
 #[cfg(test)]
@@ -409,12 +452,47 @@ fn panel_geometry(
     )
 }
 
+/// 判断窗口是否处在「看不见」的异常几何：停在最小化占位坐标 (-32000)，或尺寸退化。
+/// 纯函数，便于单测。
+fn needs_revive(x: i32, y: i32, w: u32, h: u32) -> bool {
+    x <= -30000 || y <= -30000 || w < 80 || h < 80
+}
+
+/// 把窗口恢复到「屏幕上、有正常尺寸」的可见状态。
+/// 背景：窗口被最小化后再 hide()/show()，Windows 会留下 WS_VISIBLE 但位置停在
+/// (-32000,-32000)、尺寸 160x28 的夹缝状态；此时 SW_RESTORE（Tauri 的 unminimize）
+/// 是空操作，托盘「显示主界面」看似成功却永远唤不出来。
+fn revive_window(win: &tauri::WebviewWindow) {
+    let _ = win.unminimize();
+    let _ = win.show();
+    let bad = match (win.outer_position(), win.outer_size()) {
+        (Ok(pos), Ok(size)) => needs_revive(pos.x, pos.y, size.width, size.height),
+        _ => false,
+    };
+    if bad {
+        if let Ok(Some(m)) = win.primary_monitor() {
+            let wa = m.work_area();
+            let (aw, ah) = (wa.size.width as i32, wa.size.height as i32);
+            /* 尺寸仍合理就保留原尺寸，只把位置搬回来 */
+            let (sw, sh) = match win.outer_size() {
+                Ok(sz) if sz.width >= 80 && sz.height >= 80 => (sz.width as i32, sz.height as i32),
+                _ => (900.min(aw), 600.min(ah)),
+            };
+            let sw = sw.clamp(200, aw.max(200));
+            let sh = sh.clamp(160, ah.max(160));
+            let x = wa.position.x + (aw - sw) / 2;
+            let y = wa.position.y + (ah - sh) / 2;
+            let _ = win.set_size(tauri::PhysicalSize::new(sw as u32, sh as u32));
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+    let _ = win.set_focus();
+}
+
 #[tauri::command]
 fn show_main(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        revive_window(&w);
     }
     Ok(())
 }
@@ -423,11 +501,11 @@ fn show_main(app: AppHandle) -> Result<(), String> {
 fn win_show(app: AppHandle, label: String, visible: bool) -> Result<(), String> {
     let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
     if visible {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        revive_window(&w);
         let _ = w.emit("win-shown", "");
     } else {
+        /* 先取消最小化再隐藏：避免留下「可见但停在 -32000」的夹缝状态 */
+        let _ = w.unminimize();
         let _ = w.hide();
     }
     Ok(())
@@ -524,6 +602,9 @@ fn win_geo(app: AppHandle, label: String) -> Result<String, String> {
 /// 用与托盘相同的「定向 emit」直接通知目标窗口，避免广播在隐藏窗口上不可靠；
 /// 同时由 Rust 直接隐藏非活动窗口，保证「关得掉」与互斥。
 fn apply_mode_inner(app: &AppHandle, mode: &str) {
+    /* 模式必须落盘：否则配置文件与实际模式不一致，
+       钉屏/悬浮窗的自我判定（activeMode）会在下次刷新时把自己藏掉 */
+    let _ = persist_active_mode(app, mode);
     if let Some(p) = app.get_webview_window("panel") {
         let _ = p.emit("mode-changed", mode);
     }
@@ -536,10 +617,12 @@ fn apply_mode_inner(app: &AppHandle, mode: &str) {
     }
     match mode {
         "dock" => {
-            if let Some(s) = app.get_webview_window("stick") { let _ = s.hide(); }
+            if let Some(s) = app.get_webview_window("stick") { let _ = s.unminimize(); let _ = s.hide(); }
+            if let Some(p) = app.get_webview_window("panel") { revive_window(&p); }
         }
         "stick" => {
-            if let Some(p) = app.get_webview_window("panel") { let _ = p.hide(); }
+            if let Some(p) = app.get_webview_window("panel") { let _ = p.unminimize(); let _ = p.hide(); }
+            if let Some(s) = app.get_webview_window("stick") { revive_window(&s); }
         }
         _ => {
             if let Some(p) = app.get_webview_window("panel") { let _ = p.hide(); }
@@ -668,21 +751,19 @@ fn timer_end(app: AppHandle, origin: String) -> Result<(), String> {
     match origin.as_str() {
         "panel" => {
             if let Some(p) = app.get_webview_window("panel") {
-                let _ = p.show();
+                revive_window(&p);
                 let _ = p.emit("win-shown", "");
             }
         }
         "stick" => {
             if let Some(s) = app.get_webview_window("stick") {
-                let _ = s.show();
+                revive_window(&s);
                 let _ = s.emit("win-shown", "");
             }
         }
         _ => {
             if let Some(m) = app.get_webview_window("main") {
-                let _ = m.unminimize();
-                let _ = m.show();
-                let _ = m.set_focus();
+                revive_window(&m);
                 let _ = m.emit("win-shown", "");
             }
         }
@@ -932,9 +1013,7 @@ mod balloon_click {
             if let (Some(handle), Some(id)) = (handle, id) {
                 let _ = handle.emit_to("main", "open-note", id);
                 if let Some(w) = handle.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                    revive_window(&w);
                 }
             }
             return 0;
