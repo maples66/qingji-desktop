@@ -182,84 +182,132 @@ pub async fn cloud_test(app: AppHandle) -> Result<String, String> {
     .to_string())
 }
 
-/// 立即同步一次。force: "upload" 强制上传，"download" 强制下载，None 自动判断。
-#[tauri::command]
-pub async fn cloud_sync(app: AppHandle, force: Option<String>) -> Result<String, String> {
-    let cfg = read_cloud_cfg(&app);
+/// 同步的核心逻辑（阻塞，须在后台线程调用）。返回（结果, 下载方向时为云端数据）。
+/// force: Some("upload") 强制上传，Some("download") 强制下载，None 自动判断。
+fn sync_once_blocking(
+    app: &AppHandle,
+    force: Option<String>,
+) -> Result<(SyncOutcome, Option<Value>), String> {
+    let cfg = read_cloud_cfg(app);
     if cfg.email.trim().is_empty() {
         return Err("请先配置 QQ 邮箱".into());
     }
     let secret = cloud::decrypt_secret(&cfg)?;
     let version = crate::update::app_version(app.clone());
-    let local = read_local_notes(&app).map_err(|e| e.to_string())?;
+    let local = read_local_notes(app).map_err(|e| e.to_string())?;
     let folder = cfg.folder_name().to_string();
     let email = cfg.email.clone();
-    let force_mode = force.clone();
 
-    // 整段网络操作放到后台线程，主界面不会被阻塞
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let mut c = CloudClient::connect(&email, &secret, &version)?;
-        let cloud_env = c.fetch_latest(&folder)?;
-        let local_updated = cloud::local_updated(&local);
-        let local_count = local_has_count(&local);
-        let local_has = local_count > 0;
+    let mut c = CloudClient::connect(&email, &secret, &version)?;
+    let cloud_env = c.fetch_latest(&folder)?;
+    let local_updated = cloud::local_updated(&local);
+    let local_count = local_has_count(&local);
+    let local_has = local_count > 0;
 
-        let action = match force_mode.as_deref() {
-            Some("upload") => "upload",
-            Some("download") => "download",
-            _ => cloud::decide_action(
-                local_updated,
-                local_has,
-                cloud_env.as_ref().map(|e| e.updated),
-            ),
+    let action = match force.as_deref() {
+        Some("upload") => "upload",
+        Some("download") => "download",
+        _ => cloud::decide_action(
+            local_updated,
+            local_has,
+            cloud_env.as_ref().map(|e| e.updated),
+        ),
+    };
+
+    if action == "download" {
+        let env = cloud_env.ok_or("云端还没有任何数据，无法下载")?;
+        let count = env.notes["notes"].as_array().map(|a| a.len()).unwrap_or(0);
+        let out = SyncOutcome {
+            action: "downloaded".into(),
+            message: format!("已从云端恢复 {} 条备忘", count),
+            cloud_updated: env.updated,
+            local_updated,
+            note_count: count,
         };
-
-        if action == "download" {
-            let env = cloud_env.ok_or("云端还没有任何数据，无法下载")?;
-            let count = env.notes["notes"].as_array().map(|a| a.len()).unwrap_or(0);
-            let out = SyncOutcome {
-                action: "downloaded".into(),
-                message: format!("已从云端恢复 {} 条备忘", count),
-                cloud_updated: env.updated,
-                local_updated,
-                note_count: count,
-            };
-            Ok::<_, String>((out, Some(env.notes)))
-        } else {
-            let env = Envelope {
-                updated: if local_updated > 0 { local_updated } else { now_ms() },
-                version: 1,
-                notes: local.clone(),
-            };
-            c.push(&folder, &env)?;
-            let out = SyncOutcome {
-                action: "uploaded".into(),
-                message: format!("已上传 {} 条备忘到云端", local_count),
-                cloud_updated: env.updated,
-                local_updated,
-                note_count: local_count,
-            };
-            Ok((out, None))
-        }
-    })
-    .await
-    .map_err(|e| format!("后台任务失败：{}", e))?;
-
-    let (outcome, payload) = result?;
-
-    // 下载方向：把云端数据写回本地并通知各窗口刷新
-    if let Some(p) = payload {
-        write_local_notes(&app, &p)?;
+        Ok((out, Some(env.notes)))
+    } else if action == "uptodate" {
+        let out = SyncOutcome {
+            action: "uptodate".into(),
+            message: "云端与本地一致，无需同步".into(),
+            cloud_updated: cloud_env.as_ref().map(|e| e.updated).unwrap_or(0),
+            local_updated,
+            note_count: local_count,
+        };
+        Ok((out, None))
+    } else {
+        let env = Envelope {
+            updated: if local_updated > 0 { local_updated } else { now_ms() },
+            version: 1,
+            notes: local.clone(),
+        };
+        c.push(&folder, &env)?;
+        let out = SyncOutcome {
+            action: "uploaded".into(),
+            message: format!("已上传 {} 条备忘到云端", local_count),
+            cloud_updated: env.updated,
+            local_updated,
+            note_count: local_count,
+        };
+        Ok((out, None))
     }
+}
 
-    // 更新配置里的同步状态
-    let mut cfg = read_cloud_cfg(&app);
+/// 同步结果落盘（写回本地 + 更新状态）。下载方向时调用。
+fn finish_sync(app: &AppHandle, outcome: &SyncOutcome, payload: Option<Value>) -> Result<(), String> {
+    if let Some(p) = payload {
+        write_local_notes(app, &p)?;
+    }
+    let mut cfg = read_cloud_cfg(app);
     cfg.last_sync = now_ms();
     cfg.last_status = outcome.message.clone();
-    let _ = write_cloud_cfg(&app, &cfg);
+    let _ = write_cloud_cfg(app, &cfg);
+    Ok(())
+}
 
+/// 立即同步一次。force: "upload" 强制上传，"download" 强制下载，None 自动判断。
+#[tauri::command]
+pub async fn cloud_sync(app: AppHandle, force: Option<String>) -> Result<String, String> {
+    // 整段网络操作放到后台线程，主界面不会被阻塞
+    let app2 = app.clone();
+    let (outcome, payload) = tauri::async_runtime::spawn_blocking(move || {
+        sync_once_blocking(&app2, force)
+    })
+    .await
+    .map_err(|e| format!("后台任务失败：{}", e))??;
+
+    finish_sync(&app, &outcome, payload)?;
     Ok(outcome.to_json().to_string())
 }
+
+/// 「关闭软件时同步」：退出前在后台把新数据端同步到旧数据端。
+/// 由 quit_app 在退出前调用；带硬超时，网络卡死也不能挡住退出。
+pub fn sync_on_exit(app: &AppHandle) {
+    let cfg = read_cloud_cfg(app);
+    let enabled = cfg.enabled
+        && cfg.interval_min == EXIT_SYNC
+        && !cfg.email.trim().is_empty()
+        && !cfg.secret_enc.is_empty();
+    if !enabled {
+        return;
+    }
+    let app2 = app.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let r = (|| -> Result<(), String> {
+            let (outcome, payload) = sync_once_blocking(&app2, None)?;
+            finish_sync(&app2, &outcome, payload)?;
+            Ok(())
+        })();
+        let _ = tx.send(r);
+    });
+    // 最多等 15 秒；超时直接退出（下次打开软件时会自动补齐方向）
+    let _ = rx.recv_timeout(std::time::Duration::from_secs(15));
+}
+
+/// 特殊「同步频次」模式：打开软件时同步（事件触发，不走定时）
+pub const OPEN_SYNC: u32 = 1001;
+/// 特殊「同步频次」模式：关闭软件时同步（事件触发，不走定时）
+pub const EXIT_SYNC: u32 = 1002;
 
 fn local_has_count(local: &Value) -> usize {
     local
@@ -282,6 +330,7 @@ pub fn cloud_status(app: AppHandle) -> Result<String, String> {
     let cfg = read_cloud_cfg(&app);
     let due = cfg.enabled
         && cfg.interval_min > 0
+        && cfg.interval_min < crate::cloud_cmd::OPEN_SYNC /* 1001/1002 是事件触发模式，不按时间判定 */
         && !cfg.email.trim().is_empty()
         && !cfg.secret_enc.is_empty()
         && now_ms() - cfg.last_sync > (cfg.interval_min as i64) * 60_000;

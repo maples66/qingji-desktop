@@ -692,6 +692,8 @@ fn timer_end(app: AppHandle, origin: String) -> Result<(), String> {
 
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    /* 「关闭软件时同步」：退出前把新数据端同步到旧数据端（最多等 15 秒） */
+    cloud_cmd::sync_on_exit(&app);
     app.exit(0)
 }
 

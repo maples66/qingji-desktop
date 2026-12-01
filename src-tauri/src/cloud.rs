@@ -296,7 +296,7 @@ pub fn push_on<S: Read + Write>(
 }
 
 /// 纯函数：依据本地与云端状态决定同步方向。
-/// 便于单测覆盖各种组合。
+/// 便于单测覆盖各种组合。两端更新时间相同视为一致（不触发同步）。
 pub fn decide_action(local_updated: i64, local_has_notes: bool, cloud: Option<i64>) -> &'static str {
     match cloud {
         // 云端还没有任何封包：第一次云存储 → 上传本地
@@ -308,8 +308,11 @@ pub fn decide_action(local_updated: i64, local_has_notes: bool, cloud: Option<i6
             } else if local_updated < cu {
                 // 本地更新时间早于云端 → 以云端为准
                 "download"
+            } else if local_updated == cu {
+                // 两端一致 → 不触发同步
+                "uptodate"
             } else {
-                // 本地更新或相同 → 上传本地
+                // 本地更新 → 上传本地
                 "upload"
             }
         }
@@ -363,8 +366,12 @@ mod tests {
     }
 
     #[test]
-    fn 本地不早于云端时上传() {
-        assert_eq!(decide_action(500, true, Some(500)), "upload");
+    fn 两端一致不触发同步() {
+        assert_eq!(decide_action(500, true, Some(500)), "uptodate");
+    }
+
+    #[test]
+    fn 本地更新时上传() {
         assert_eq!(decide_action(600, true, Some(500)), "upload");
     }
 
