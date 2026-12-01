@@ -100,6 +100,16 @@ Compress-Archive -Path $zipItems -DestinationPath $zip -CompressionLevel Optimal
 if (-not (Test-Path $zip)) { throw "zip creation failed" }
 Write-Host ("  zip: " + [math]::Round((Get-Item $zip).Length / 1MB, 2) + " MB")
 
+# ---------- 3.5 publish binaries to the CDN branch (jsDelivr) ----------
+# 在线更新优先走 CDN：binaries 分支 + tag bin-vX.Y.Z（.exe 以 <名>.bin 存放，含 SHA256SUMS.txt）
+$pubBin = Join-Path $PSScriptRoot "publish-binaries.ps1"
+if (Test-Path $pubBin) {
+  if ($NoPush) { & $pubBin -Version $Version -NoPush } else { & $pubBin -Version $Version }
+  if ($LASTEXITCODE -ne 0) { throw "publish-binaries failed" }
+} else {
+  Write-Warning "scripts\publish-binaries.ps1 missing - updater will fall back to GitHub direct only"
+}
+
 # ---------- 5. commit + tag + push ----------
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
 $msg = if ($Summary) { "release: v$Version - $Summary" } else { "release: v$Version" }

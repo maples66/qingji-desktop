@@ -18,6 +18,9 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
 const REPO: &str = "maples66/qingji-desktop";
+/// 二进制 CDN 分发：仓库的 binaries 孤儿分支按版本打 tag（bin-vX.Y.Z），
+/// 通过 jsDelivr CDN 拉取（国内可达且快）；失败自动回退 GitHub Release 直连。
+const CDN_BASE: &str = "https://cdn.jsdelivr.net/gh/maples66/qingji-desktop";
 const PROGRESS_EVERY: u64 = 196_608; // 约 192KB 广播一次进度
 
 /// 解析 "v1.2.3" / "1.2" / "1.2.3-beta" → (major, minor, patch)
@@ -195,45 +198,237 @@ fn do_check(app: AppHandle) -> Result<serde_json::Value, String> {
         "assetUrl": picked.as_ref().map(|p| p.1.clone()).unwrap_or_default(),
         "assetSize": picked.as_ref().map(|p| p.2).unwrap_or(0),
         "assetCount": assets.len(),
+        /* 下载候选（按优先级）：jsDelivr CDN → GitHub Release 直连 */
+        "urls": picked.as_ref().map(|p| download_candidates(&latest, &p.0, &p.1)).unwrap_or_default(),
+        "channels": picked.as_ref().map(|p| channels_label(&download_candidates(&latest, &p.0, &p.1))).unwrap_or_else(|| "GitHub 直连".to_string()),
+        "sumsUrl": cdn_sums_url(&latest),
     }))
 }
 
+/// binaries 分支上对应版本 tag 的 ref 名：v1.2.0 → bin-v1.2.0
+fn bin_ref(tag: &str) -> String {
+    format!("bin-{}", tag)
+}
+/// jsDelivr CDN 上某文件的地址（tag 不可变，CDN 可长期缓存）。
+/// 注意：jsDelivr 会按扩展名封杀 .exe（403），所以 binaries 分支里一律以 `<原名>.bin` 存放，
+/// 下载后按原名落盘并做 SHA-256 校验。
+pub fn cdn_url(tag: &str, name: &str) -> String {
+    format!("{}@{}/{}.bin", CDN_BASE, bin_ref(tag), name)
+}
+pub fn cdn_sums_url(tag: &str) -> String {
+    format!("{}@{}/SHA256SUMS.txt", CDN_BASE, bin_ref(tag))
+}
+/// 下载候选列表：CDN 在前、GitHub 直连在后
+pub fn download_candidates(tag: &str, name: &str, github_url: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    if !name.is_empty() {
+        v.push(cdn_url(tag, name));
+    }
+    if !github_url.is_empty() {
+        v.push(github_url.to_string());
+    }
+    v
+}
+/// 解析 sha256sum 格式："<hash>  <filename>"（两个空格分隔，也兼容一个空格）
+pub fn parse_sums(text: &str, name: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let l = l.trim();
+        if l.is_empty() {
+            return None;
+        }
+        let (h, f) = l.split_once("  ").or_else(|| l.split_once(' '))?;
+        let f = f.trim().trim_start_matches('*');
+        if f == name {
+            Some(h.trim().to_lowercase())
+        } else {
+            None
+        }
+    })
+}
+/// 计算文件 SHA-256（流式，不整块载入内存）
+pub fn sha256_of(path: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut f = std::fs::File::open(path).map_err(|e| format!("打开文件失败：{}", e))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 65_536];
+    loop {
+        let n = std::io::Read::read(&mut f, &mut buf).map_err(|e| format!("读取失败：{}", e))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>())
+}
+
 #[tauri::command]
-pub async fn update_download(app: AppHandle, url: String, filename: String) -> Result<String, String> {
+pub async fn update_download(
+    app: AppHandle,
+    url: String,
+    filename: String,
+    urls: Option<Vec<String>>,
+    sums_url: Option<String>,
+) -> Result<String, String> {
     // 阻塞式下载放到后台线程，主线程保持响应（下载期间界面不再卡死）
-    tauri::async_runtime::spawn_blocking(move || do_download(app, url, filename))
+    tauri::async_runtime::spawn_blocking(move || do_download(app, url, filename, urls, sums_url))
         .await
         .map_err(|e| format!("下载任务异常：{}", e))?
 }
 
-fn do_download(app: AppHandle, url: String, filename: String) -> Result<String, String> {
-    if !(url.starts_with("https://")) {
+/// 依次尝试候选地址；下载成功后按 SHA256SUMS 校验，校验不过换下一个源。
+/// 返回 JSON：{ path, sha256, verified, source, note }
+fn do_download(
+    app: AppHandle,
+    url: String,
+    filename: String,
+    urls: Option<Vec<String>>,
+    sums_url: Option<String>,
+) -> Result<String, String> {
+    let mut cands: Vec<String> = urls.unwrap_or_default();
+    if cands.is_empty() && !url.is_empty() {
+        cands.push(url);
+    }
+    cands.retain(|u| u.starts_with("https://"));
+    if cands.is_empty() {
         return Err("下载地址不合法".into());
     }
+    let name = sanitize(if filename.is_empty() { "qingji-update.bin" } else { &filename });
     let dir = std::env::temp_dir().join("qingji-update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let dest = dir.join(sanitize(if filename.is_empty() { "qingji-update.bin" } else { &filename }));
+    let dest = dir.join(&name);
 
-    let resp = ureq::get(&url)
+    /* 期望哈希：从 CDN 的 SHA256SUMS.txt 获取（拿不到则跳过校验并明确标注） */
+    let expected = sums_url
+        .as_deref()
+        .and_then(|su| fetch_text(su).ok())
+        .and_then(|t| parse_sums(&t, &name));
+
+    let mut last_err = String::new();
+    for (i, cu) in cands.iter().enumerate() {
+        let _ = app.emit(
+            "update-progress",
+            json!({ "done": 0u64, "total": 0u64, "phase": "start", "source": source_label(cu, i == 0) }),
+        );
+        /* 每个源最多两次机会：第二次带 Range 断点续传，避免偶发中断就得整包重来 */
+        let mut got_size: u64 = 0;
+        for attempt in 0..2u8 {
+            match stream_to(&app, cu, &dest, attempt > 0) {
+                Ok(total) => {
+                    got_size = total;
+                    break;
+                }
+                Err(e) => {
+                    last_err = format!("{}：{}", source_label(cu, i == 0), e);
+                    if attempt == 0 {
+                        let _ = app.emit(
+                            "update-progress",
+                            json!({ "done": 0u64, "total": 0u64, "phase": "retry", "source": source_label(cu, i == 0) }),
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                        continue;
+                    }
+                }
+            }
+        }
+        if got_size > 0 {
+            let total = got_size;
+            let got = sha256_of(&dest).unwrap_or_default();
+            if let Some(exp) = &expected {
+                if !got.is_empty() && got != *exp {
+                    let _ = std::fs::remove_file(&dest);
+                    last_err = format!("{} 校验失败（SHA-256 不匹配），换源重试", source_label(cu, i == 0));
+                    continue;
+                }
+            }
+            let verified = expected.as_deref() == Some(got.as_str());
+            let _ = app.emit(
+                "update-progress",
+                json!({ "done": total, "total": total, "phase": "done" }),
+            );
+            return Ok(json!({
+                "path": dest.to_string_lossy(),
+                "sha256": got,
+                "verified": verified,
+                "source": source_label(cu, i == 0),
+                "note": if expected.is_none() { "未能获取校验文件，已跳过哈希校验" } else { "" },
+            })
+            .to_string());
+        }
+    }
+    Err(format!("所有下载源均失败（{}）", last_err))
+}
+
+fn source_label(u: &str, _first: bool) -> String {
+    if u.contains("jsdelivr") {
+        "jsDelivr CDN".to_string()
+    } else if u.contains("github.com") {
+        "GitHub 直连".to_string()
+    } else {
+        "镜像".to_string()
+    }
+}
+
+/// 下载通道的人类可读概览（给界面显示）
+pub fn channels_label(urls: &[String]) -> String {
+    if urls.is_empty() {
+        return "GitHub 直连".to_string();
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for u in urls {
+        let lab = source_label(u, false);
+        if !seen.iter().any(|s| s == &lab) {
+            seen.push(lab);
+        }
+    }
+    if seen.len() == 1 {
+        seen.join("")
+    } else {
+        seen.join(" → ")
+    }
+}
+
+fn fetch_text(u: &str) -> Result<String, String> {
+    ureq::get(u)
+        .timeout(Duration::from_secs(30))
         .set("User-Agent", "qingji-updater")
         .call()
-        .map_err(|e| format!("连接失败：{}", e))?;
-    let total: u64 = resp
+        .map_err(|e| format!("{}", e))?
+        .into_string()
+        .map_err(|e| format!("{}", e))
+}
+
+/// 流式下载到一个文件；resume=true 时若已有部分文件，用 Range 续传。
+/// 返回文件最终字节数
+fn stream_to(app: &AppHandle, u: &str, dest: &std::path::Path, resume: bool) -> Result<u64, String> {
+    let have: u64 = if resume {
+        std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    let mut req = ureq::get(u).timeout(Duration::from_secs(300)).set("User-Agent", "qingji-updater");
+    if have > 0 {
+        req = req.set("Range", &format!("bytes={}-", have));
+    }
+    let resp = req.call().map_err(|e| format!("连接失败：{}", e))?;
+    /* 206 = 服务器支持续传；200 = 不支持（或文件已完整），从头下载 */
+    let partial = resp.status() == 206 && have > 0;
+    let remain: u64 = resp
         .header("content-length")
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(0);
-
+    let total = if partial { have + remain } else { remain };
     let mut reader = resp.into_reader();
-    let mut f = std::fs::File::create(&dest).map_err(|e| format!("无法写入临时文件：{}", e))?;
+    let mut f = if partial {
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(dest)
+            .map_err(|e| format!("无法续写临时文件：{}", e))?
+    } else {
+        std::fs::File::create(dest).map_err(|e| format!("无法写入临时文件：{}", e))?
+    };
     let mut buf = vec![0u8; 65_536];
-    let mut done: u64 = 0;
-    let mut last_emit: u64 = 0;
-
-    let _ = app.emit(
-        "update-progress",
-        json!({ "done": 0u64, "total": total, "phase": "start" }),
-    );
-
+    let mut done: u64 = if partial { have } else { 0 };
+    let mut last_emit: u64 = done;
     loop {
         let n = reader.read(&mut buf).map_err(|e| format!("下载中断：{}", e))?;
         if n == 0 {
@@ -251,17 +446,13 @@ fn do_download(app: AppHandle, url: String, filename: String) -> Result<String, 
     }
     f.flush().ok();
     drop(f);
-
     if total > 0 && done != total {
-        let _ = std::fs::remove_file(&dest);
-        return Err(format!("下载不完整（{} / {} 字节），请重试", done, total));
+        if !partial {
+            let _ = std::fs::remove_file(dest);
+        }
+        return Err(format!("下载不完整（{} / {} 字节）", done, total));
     }
-
-    let _ = app.emit(
-        "update-progress",
-        json!({ "done": done, "total": if total > 0 { total } else { done }, "phase": "done" }),
-    );
-    Ok(dest.to_string_lossy().to_string())
+    Ok(done)
 }
 
 /// 把更新落地脚本写成 .bat 文件（脚本正文只含 %~1..%~3，不含任何实际路径），
@@ -397,6 +588,53 @@ mod tests {
     fn empty_assets_returns_none() {
         assert!(pick_asset(&[], false).is_none());
         assert!(pick_asset(&[], true).is_none());
+    }
+
+    #[test]
+    fn cdn_地址按版本tag构造() {
+        /* jsDelivr 封 .exe，所以统一加 .bin 后缀 */
+        assert_eq!(
+            cdn_url("v1.2.1", "QingJi-install_v1.2.1.exe"),
+            "https://cdn.jsdelivr.net/gh/maples66/qingji-desktop@bin-v1.2.1/QingJi-install_v1.2.1.exe.bin"
+        );
+        assert_eq!(
+            cdn_sums_url("v1.2.1"),
+            "https://cdn.jsdelivr.net/gh/maples66/qingji-desktop@bin-v1.2.1/SHA256SUMS.txt"
+        );
+    }
+
+    #[test]
+    fn 下载候选_CDN优先GitHub回退() {
+        let c = download_candidates(
+            "v1.2.1",
+            "QingJi.exe",
+            "https://github.com/maples66/qingji-desktop/releases/download/v1.2.1/QingJi.exe",
+        );
+        assert_eq!(c.len(), 2);
+        assert!(c[0].contains("jsdelivr"));
+        assert!(c[1].contains("github.com"));
+        /* 资产名为空时只剩 GitHub 直连 */
+        let only = download_candidates("v1.2.1", "", "https://github.com/x/y");
+        assert_eq!(only, vec!["https://github.com/x/y".to_string()]);
+    }
+
+    #[test]
+    fn 通道概览去重保序() {
+        let both = download_candidates("v1.2.1", "QingJi.exe", "https://github.com/a/b");
+        assert_eq!(channels_label(&both), "jsDelivr CDN → GitHub 直连");
+        assert_eq!(channels_label(&[]), "GitHub 直连");
+        let only_gh = vec!["https://github.com/a/b".to_string()];
+        assert_eq!(channels_label(&only_gh), "GitHub 直连");
+    }
+
+    #[test]
+    fn 校验文件解析() {        let sums = "abc123  QingJi.exe\r\ndef456  QingJi-install_v1.2.1.exe\r\n# 注释\r\n\r\n";
+        assert_eq!(parse_sums(sums, "QingJi.exe").as_deref(), Some("abc123"));
+        assert_eq!(parse_sums(sums, "QingJi-install_v1.2.1.exe").as_deref(), Some("def456"));
+        assert_eq!(parse_sums(sums, "missing.exe"), None);
+        /* 单空格与 * 前缀（sha256sum -b 格式）也兼容 */
+        assert_eq!(parse_sums("aaa QingJi.exe", "QingJi.exe").as_deref(), Some("aaa"));
+        assert_eq!(parse_sums("aaa *QingJi.exe", "QingJi.exe").as_deref(), Some("aaa"));
     }
 
     #[test]

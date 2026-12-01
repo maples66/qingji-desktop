@@ -1193,6 +1193,7 @@ async function doUpdCheck() {
       `<div class="upd-row"><span>新版本</span><b>${esc(r.latest)}</b></div>` +
       `<div class="upd-row"><span>下载文件</span><b class="mono">${r.assetName ? esc(r.assetName) : "未找到"}</b></div>` +
       `<div class="upd-row"><span>体积</span><b>${(r.assetSize / MB).toFixed(1)} MB</b></div>` +
+      `<div class="upd-row"><span>下载通道</span><b>${esc(r.channels || "GitHub 直连")}</b></div>` +
       `<div class="upd-inline">${r.portable
         ? "当前为<b>便携版</b>：下载新版 QingJi.exe，覆盖自身后自动重启。"
         : "当前为<b>安装版</b>：下载新版安装程序，就地覆盖更新，备忘数据保留。"}</div>` +
@@ -1235,14 +1236,18 @@ async function doUpdGo() {
   upd.phase = "downloading";
   if (go) { go.disabled = true; go.textContent = "下载中…"; }
   updShow(note, false); updShow($("#updBar"), true);
-  updSet("正在下载（本机到 GitHub 速度有限，请稍候）…");
+  updSet("正在下载（优先 CDN 加速，失败自动换源）…");
   try {
-    const p = await Bridge.updateDownload(r.assetUrl, r.assetName || "qingji-update.exe");
-    upd.file = p; upd.phase = "downloaded";
-    updSet(`下载完成，共 ${(r.assetSize / MB).toFixed(1)} MB`);
+    const res = await Bridge.updateDownload(
+      r.assetUrl, r.assetName || "qingji-update.exe",
+      (r.urls && r.urls.length) ? r.urls : null, r.sumsUrl || null
+    );
+    upd.file = res.path; upd.phase = "downloaded";
+    updSet(`下载完成（${res.source || "下载源"}）`);
     if (go) { go.disabled = false; go.textContent = "立即安装并重启"; }
     updShow(note, true);
-    note.textContent = "点击「立即安装并重启」完成更新：轻记会退出并自动重启到新版本，备忘数据不受影响。";
+    note.textContent = (res.verified ? "已通过 SHA-256 校验，" : (res.note || "未做哈希校验，"))
+      + "点击「立即安装并重启」完成更新：轻记会退出并自动重启到新版本，备忘数据不受影响。";
   } catch (e) {
     upd.phase = "idle";
     updSet("下载失败：" + (e && e.message ? e.message : String(e)));

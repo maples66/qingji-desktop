@@ -15,6 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 内置在线更新：访问 GitHub Releases API 与下载资产（纯 Rust，无需系统 TLS）
 ureq = { version = "2", features = ["native-certs", "gzip", "charset"] }
+# 在线更新：下载文件的 SHA-256 校验（纯 Rust，无额外系统依赖）
+sha2 = "0.10"
 # 云存储（QQ 邮箱 IMAP）：自研最小 IMAP 客户端
 # native-tls 在 Windows 上走 schannel（系统证书库），无需 OpenSSL；
 # 不使用 imap crate：QQ 邮箱登录前强制要求发 ID 命令，而该 crate 的未登录

@@ -109,8 +109,12 @@
     if (hasTauri()) return T.core.invoke("update_check");
     throw new Error("仅桌面版支持在线更新");
   }
-  async function updateDownload(url, filename) {
-    if (hasTauri()) return T.core.invoke("update_download", { url, filename });
+  async function updateDownload(url, filename, urls, sumsUrl) {
+    if (hasTauri()) {
+      const raw = await T.core.invoke("update_download", { url, filename, urls: urls || null, sumsUrl: sumsUrl || null });
+      /* 新返回是 JSON（含校验信息）；旧版返回纯路径字符串，兼容处理 */
+      try { return JSON.parse(raw); } catch { return { path: raw, verified: false, source: "", note: "" }; }
+    }
     throw new Error("仅桌面版支持在线更新");
   }
   async function updateApply(path, portable) {
