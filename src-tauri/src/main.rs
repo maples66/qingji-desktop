@@ -16,6 +16,7 @@ mod cloud;
 mod cloud_cmd;
 mod crypto;
 mod imap;
+mod remind;
 use cloud::{CloudConfig, CloudClient, Envelope, SyncOutcome};
 use cloud_cmd::{cloud_config, cloud_config_save, cloud_status, cloud_sync, cloud_test};
 
@@ -347,15 +348,76 @@ fn config_load(app: AppHandle) -> Result<String, String> {
     Ok(fs::read_to_string(config_path(&app)?).unwrap_or_default())
 }
 
+/// 界面上的配置保存。
+/// 重要：`cloud`（云存储邮箱与 DPAPI 授权码）只由 Rust 侧写入，前端内存里的 settings
+/// 并不持有它；若直接整文件覆盖，任何一次界面设置变更（换主题、拖钉屏位置、切模式…）
+/// 都会把云存储配置抹掉，用户就得重新配置。这里把磁盘上的受保护段合并回来再写。
 #[tauri::command]
 fn config_save(app: AppHandle, window: WebviewWindow, payload: String) -> Result<(), String> {
-    fs::write(config_path(&app)?, payload.clone()).map_err(|e| e.to_string())?;
+    let merged = {
+        let disk: serde_json::Value = fs::read_to_string(config_path(&app)?)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        let mut incoming: serde_json::Value =
+            serde_json::from_str(&payload).unwrap_or_else(|_| serde_json::json!({}));
+        if !incoming.is_object() {
+            incoming = serde_json::json!({});
+        }
+        protect_config_sections(&mut incoming, &disk);
+        serde_json::to_string(&incoming).map_err(|e| e.to_string())?
+    };
+    fs::write(config_path(&app)?, merged.clone()).map_err(|e| e.to_string())?;
     for w in app.webview_windows().values() {
         if w.label() != window.label() {
-            let _ = w.emit("config-changed", &payload);
+            let _ = w.emit("config-changed", &merged);
         }
     }
     Ok(())
+}
+
+/// 受保护段：由 Rust 独占维护，前端保存时不得丢失
+const PROTECTED_CONFIG_KEYS: [&str; 1] = ["cloud"];
+
+fn protect_config_sections(incoming: &mut serde_json::Value, disk: &serde_json::Value) {
+    for k in PROTECTED_CONFIG_KEYS {
+        if let Some(v) = disk.get(k) {
+            if !v.is_null() && incoming.get(k).map(|x| x.is_null()).unwrap_or(true) {
+                incoming[k] = v.clone();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod config_protect_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn 前端保存不会抹掉云存储配置() {
+        let disk = json!({ "theme": "light", "cloud": { "enabled": true, "email": "a@qq.com", "secretEnc": "x" } });
+        let mut incoming = json!({ "theme": "dark" });
+        protect_config_sections(&mut incoming, &disk);
+        assert_eq!(incoming["cloud"]["email"], "a@qq.com");
+        assert_eq!(incoming["theme"], "dark");
+    }
+
+    #[test]
+    fn 前端显式带cloud时以本次为准() {
+        let disk = json!({ "cloud": { "enabled": true } });
+        let mut incoming = json!({ "cloud": { "enabled": false } });
+        protect_config_sections(&mut incoming, &disk);
+        assert_eq!(incoming["cloud"]["enabled"], false);
+    }
+
+    #[test]
+    fn 磁盘没有cloud时不凭空造字段() {
+        let disk = json!({ "theme": "light" });
+        let mut incoming = json!({ "theme": "dark" });
+        protect_config_sections(&mut incoming, &disk);
+        assert!(incoming.get("cloud").is_none());
+    }
 }
 
 /// 悬浮窗几何：w/h 逻辑像素，overflow 为露出屏幕右缘外的比例（半露态），由 Rust 计算物理坐标。
@@ -582,6 +644,125 @@ fn spawn_heartbeat(app: &AppHandle) {
             let _ = w.emit("app-tick", "");
         }
     });
+}
+
+/// 本地时区相对 UTC 的偏移（分钟，东为正）。用于把 epoch ms 换算成本地日历。
+#[cfg(windows)]
+fn tz_bias_min() -> i64 {
+        use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+        const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
+    unsafe {
+        let mut tz: TIME_ZONE_INFORMATION = std::mem::zeroed();
+        let kind = GetTimeZoneInformation(&mut tz);
+        let bias = if kind == TIME_ZONE_ID_DAYLIGHT {
+            tz.Bias + tz.DaylightBias
+        } else {
+            tz.Bias + tz.StandardBias
+        };
+        // Windows 的 Bias 定义：UTC = 本地时间 + bias，故东八区为 -480
+        -(bias as i64)
+    }
+}
+
+#[cfg(not(windows))]
+fn tz_bias_min() -> i64 {
+    0
+}
+
+/// 到点提醒线程：判定与触发都在 Rust 侧完成。
+/// 之所以不放在前端定时器里 —— 主窗口隐藏到托盘后 Chromium 会节流甚至挂起该页面的
+/// JS 定时器，90 秒的判定窗口很容易被整段跨过，表现就是「到点没反应、打开才看到逾期」。
+fn spawn_reminders(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(15_000));
+        let _ = check_reminders(&handle);
+    });
+}
+
+fn fired_path(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app_dir(app)?.join("qingji-fired.json"))
+}
+
+fn load_fired(app: &AppHandle) -> std::collections::HashSet<String> {
+    let raw = fired_path(app).ok().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!([]));
+    v.as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+fn save_fired(app: &AppHandle, fired: &mut std::collections::HashSet<String>) {
+    if fired.len() > 300 {
+        // 集合无序，直接保留一半，够覆盖数天的提醒实例
+        let keep: Vec<String> = fired.iter().take(150).cloned().collect();
+        fired.clear();
+        fired.extend(keep);
+    }
+    if let Ok(p) = fired_path(app) {
+        let list: Vec<&String> = fired.iter().collect();
+        if let Ok(s) = serde_json::to_string(&list) {
+            let _ = fs::write(p, s);
+        }
+    }
+}
+
+/// 跑一次到点检查（供线程与单元测试调用）。返回本次触发的条数。
+fn check_reminders(app: &AppHandle) -> Result<usize, String> {
+    let raw = fs::read_to_string(store_path(app)?).unwrap_or_default();
+    if raw.trim().is_empty() {
+        return Ok(0);
+    }
+    let data: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let tz = tz_bias_min();
+    let mut fired = load_fired(app);
+    let due = remind::due_reminders(&data, now, tz, &fired);
+    let mut fired_any = 0usize;
+    for d in due {
+        let key = remind::fire_key(&d);
+        if fired.contains(&key) {
+            continue;
+        }
+        fired.insert(key);
+        fired_any += 1;
+        let title = format!(
+            "轻记 · {}{}",
+            if d.title.is_empty() { "（无标题）" } else { d.title.as_str() },
+            if d.late { "（补发）" } else { "" }
+        );
+        let body: String = if d.text.trim().is_empty() { "到点了".into() } else { d.text.chars().take(120).collect() };
+        match d.style.as_str() {
+            "popup" => {
+                /* 界面提醒：先把主窗口唤回前台再通知界面弹提醒框；唤不回就退化为系统弹框 */
+                let shown = app
+                    .get_webview_window("main")
+                    .map(|w| {
+                        revive_window(&w);
+                        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                if shown {
+                    let _ = app.emit(
+                        "reminder-fire",
+                        serde_json::json!({ "id": d.id, "title": d.title, "text": d.text, "late": d.late }),
+                    );
+                } else {
+                    let _ = notify_balloon(app.clone(), title, body, Some(d.id.clone()));
+                }
+            }
+            _ => {
+                let _ = notify_balloon(app.clone(), title, body, Some(d.id.clone()));
+            }
+        }
+    }
+    if fired_any > 0 {
+        save_fired(app, &mut fired);
+    }
+    Ok(fired_any)
 }
 
 fn spawn_desktop_watch(app: &AppHandle) {
@@ -1287,6 +1468,9 @@ fn main() {
             }
             spawn_desktop_watch(app.handle());
             spawn_heartbeat(app.handle());
+            spawn_reminders(app.handle());
+            /* 打开软件时自动同步云存储（若已启用）：不阻塞启动 */
+            cloud_cmd::sync_on_start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1294,6 +1478,8 @@ fn main() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    /* 先取消最小化再隐藏，避免留下「可见但停在 -32000」的夹缝状态 */
+                    let _ = window.unminimize();
                     let _ = window.hide();
                 }
             }

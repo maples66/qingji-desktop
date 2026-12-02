@@ -567,36 +567,8 @@ setInterval(() => {
   QW.refreshTimerChips(notes);
 }, 1000);
 
-/* ── 到点提醒：按「提醒方式」触发（消息 / 系统弹框 / 界面提醒） ── */
-/* 主界面是否真的看得见：以窗口的实际可见/最小化状态为准（本地缓存，异步刷新） */
-let mainVis = true;
-async function mainVisibleNow() {
-  try { const v = await Bridge.winVisible("main"); if (v !== null && v !== undefined) mainVis = !!v; }
-  catch { mainVis = getMode() === "none"; }
-  return mainVis;
-}
-async function fireNotify(n, style, late) {
-  const title = "轻记 · " + (n.title || "（无标题）");
-  const body = (n.text || "到点了").slice(0, 120);
-  const mark = late ? "（补发）" : "";
-  try {
-    if (style === "toast") { Bridge.notifyBalloon(title + mark, body, n.id); return; }
-    const vis = await mainVisibleNow();
-    if (style === "popup") {
-      /* 界面提醒：窗口在后台/被隐藏时，先把主界面唤回前台再弹提醒框；唤不回则退化为系统通知 */
-      if (!vis) { try { await Bridge.showMain(); } catch {} }
-      const shown = vis || await mainVisibleNow();
-      if (shown) { QW.showReminderPopup(n, () => { state.activeId = n.id; state.view = "all"; renderAll(); }); return; }
-      Bridge.notifyBalloon(title + mark, body, n.id); return;
-    }
-    /* msg */
-    if (vis) { QW.toastMsg("⏰ " + title + mark + "　" + body, "msg"); return; }
-    Bridge.notifyBalloon(title + mark, body, n.id);
-  } catch (err) {
-    Bridge.appendLog("提醒发送失败：" + (err && err.message || err));
-    QW.toastMsg("提醒发送失败，已记录到诊断日志", "err");
-  }
-}
+/* ── 到点提醒：判定与触发都在 Rust 侧（见 src-tauri/src/main.rs 的 spawn_reminders），
+   隐藏到托盘时不受浏览器定时器节流影响；这里只保留通知文案的映射 ── */
 /* 系统通知被点击 → 打开主窗口并定位到该备忘 */
 Bridge.onOpenNote(id => {
   const n = noteById(id); if (!n) return;
@@ -604,21 +576,19 @@ Bridge.onOpenNote(id => {
   $("#searchInput").value = "";
   renderAll();
 });
-/* 到点监控：数据加载完成后再启动，避免空数据误判 */
-let reminderWatcher = null;
-function startReminderWatch() {
-  if (reminderWatcher) return;
-  reminderWatcher = QW.startReminderWatcher({
-    getNotes: () => notes,
-    getSettings: () => settings,
-    saveSettings: st => { settings = st; persistSettings(true); },
-    canShow: () => true,          /* 不再因「看不见」而丢弃提醒；通道由 fireNotify 选择 */
-    onNotify: async (n, style, late) => fireNotify(n, style, late),
-    logError: msg => Bridge.appendLog(msg)
+/* 到点提醒已迁到 Rust 线程（不受隐藏窗口的定时器节流影响）。
+   这里只负责：接收 Rust 发来的提醒事件弹「界面提醒」，以及心跳刷新时间文案。 */
+function startDisplayHeartbeat() {
+  Bridge.onReminderFire(p => {
+    if (!p || !p.id) return;
+    const n = noteById(p.id) || { title: p.title, text: p.text };
+    QW.showReminderPopup(n, () => {
+      state.activeId = p.id; state.view = "all"; state.search = "";
+      const si = $("#searchInput"); if (si) si.value = "";
+      renderAll();
+    });
   });
-  /* 心跳：窗口在后台时 JS 定时器会被节流，这里由 Rust 定时驱动补跑一次 */
   Bridge.onAppTick(() => {
-    try { reminderWatcher && reminderWatcher.tick(); } catch {}
     /* 「已逾期 / 提醒 / 更新」按当前时刻重算；正在编辑时不打扰输入 */
     const ae = document.activeElement;
     const editing = ae && (ae.id === "edTitle" || ae.id === "edText");
@@ -1137,6 +1107,7 @@ function setTabHtml() {
   if (setTab === "cloud") {
   const cloudOn = !!cloudCfg.enabled;
   const secretTip = "登录 QQ 邮箱网页版开启 IMAP 并生成「授权码」（设置→账号与安全→安全设置→POP3/IMAP/SMTP/Exchange/CardDAV→服务生成授权码）";
+  const whenTip = "已启用云存储后，轻记会在打开软件时取回较新的内容、在关闭软件时把本次改动传上云端；两端在同一时段都改过数据时按记录逐条合并，不会互相覆盖。";
   return `
   <div class="set-row"><span>启用云存储<small>用你的 QQ 邮箱当云盘，数据只存在你的邮箱里</small></span>
     <span class="set-value" id="valCloud">—</span>
@@ -1145,9 +1116,10 @@ function setTabHtml() {
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
     <input id="cloudEmail" type="email" placeholder="" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
   <div class="set-row"><span>授权码<span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span><small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
-    <input id="cloudSecret" type="password" placeholder="\x22 style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
-  <div class="set-row"><span>同步频次<span class="cloud-q" data-tip="打开/关闭软件时同步：把新数据端同步到旧数据端，两端一致则不触发同步" tabindex="0" aria-label="同步频次说明">?</span></span>
-    <select id="cloudInterval">${[[0, "不自动"], [1001, "打开软件时同步"], [1002, "关闭软件时同步"], [15, "每 15 分钟"], [60, "每 1 小时"], [360, "每 6 小时"], [1440, "每 24 小时"]].map(([v, l]) => `<option value="${v}" ${(cloudCfg.intervalMin || 0) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <input id="cloudSecret" type="password" placeholder="" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
+  <div class="set-row"><span>云端文件夹<span class="cloud-q" data-tip="邮箱里专门存放同步封包的文件夹，不存在时首次同步会自动创建" tabindex="0" aria-label="云端文件夹说明">?</span></span>
+    <input id="cloudFolder" placeholder="${esc(cloudCfg.folder || "轻记云存储")}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.folder || "")}"></div>
+  <div class="set-row"><span>自动同步<span class="cloud-q" data-tip="${esc(whenTip)}" tabindex="0" aria-label="自动同步说明">?</span><small>打开软件时 + 关闭软件时</small></span></div>
   <div class="set-actions">
     <button class="btn-mini" id="btnCloudTest">测试连接</button>
     <button class="btn-mini" id="btnCloudSave">保存配置</button>
@@ -1155,8 +1127,8 @@ function setTabHtml() {
   </div>
   <p class="set-note" id="cloudStatus" style="margin-top:8px">${cloudStatusText(cloudCfg)}</p>
   <div class="set-actions">
-    <button class="btn-mini" id="btnCloudUp" title="忽略时间戳，把本地数据强制上传覆盖云端">本地上传云端</button>
-    <button class="btn-mini" id="btnCloudDown" title="忽略时间戳，把云端数据强制恢复到本地（会覆盖本地）">云端恢复到本地</button>
+    <button class="btn-mini" id="btnCloudUp" title="忽略合并结果，把本地数据强制上传覆盖云端">本地上传云端</button>
+    <button class="btn-mini" id="btnCloudDown" title="忽略合并结果，把云端数据强制恢复到本地（会覆盖本地）">云端恢复到本地</button>
   </div>
   </div>
   `;
@@ -1184,6 +1156,9 @@ function setTabHtml() {
       </div>
       <div class="upd-note" id="updNote" hidden></div>
     </div>
+
+    <div class="set-row" style="margin-top:10px"><span>启动时自动检查更新<span class="set-q" data-tip="每次打开软件后台静默比对 GitHub 上的最新版本，发现新版本才提示一次；关闭后只在手动「检测更新」时检查" tabindex="0" aria-label="自动检查更新说明">?</span></span>
+      <label class="switch"><input type="checkbox" id="setAutoUpdate" ${(settings.autoUpdateCheck !== false) ? "checked" : ""}><i></i></label></div>
   </div>`;
 }
 /* ── 在线更新（GitHub Releases）── */
@@ -1296,8 +1271,35 @@ function bindUpdProgress() {
   });
 }
 
+/* 启动后静默检查更新：只有确有新版本才提示一次，同一版本 24 小时内不重复打扰 */
+async function autoCheckUpdate() {
+  if (settings.autoUpdateCheck === false) return;
+  try {
+    const r = await Bridge.updateCheck();
+    if (!r || !r.available) return;
+    const seen = settings.updateSeen || {};
+    const now = Date.now();
+    if (seen.version === r.latest && now - (seen.at || 0) < 86_400_000) return;
+    settings.updateSeen = { version: r.latest, at: now };
+    persistSettings(true);
+    const size = r.assetSize ? "（" + (r.assetSize / MB).toFixed(1) + " MB）" : "";
+    toast(`发现新版本 ${r.latest}，当前 v${r.current}${size}`, "", "去更新", () => {
+      setTab = "about";
+      openSettings();
+      setTimeout(() => { if (!upd.info) doUpdCheck(); }, 250);
+    });
+    /* 主界面在后台时，系统通知也发一条，避免完全看不到 */
+    try {
+      const vis = await Bridge.winVisible("main");
+      if (!vis) Bridge.notifyBalloon("轻记 · 发现新版本 " + r.latest, "打开设置 → 关于 可在线更新", null);
+    } catch {}
+  } catch {
+    /* 网络不可达等：静默忽略，不打扰启动 */
+  }
+}
+
 /* ── 云存储（QQ 邮箱）── */
-let cloudCfg = { enabled: false, email: "", hasSecret: false, folder: "轻记云存储", intervalMin: 0, lastSync: 0, lastStatus: "" };
+let cloudCfg = { enabled: false, email: "", hasSecret: false, folder: "轻记云存储", lastSync: 0, lastStatus: "" };
 let cloudBusy = false;
 async function cloudReloadCfg() {
   try { const c = await Bridge.cloudConfig(); if (c) cloudCfg = c; } catch {}
@@ -1331,8 +1333,8 @@ async function cloudDoSync(dir, quiet) {
     await cloudReloadCfg();
     const el = $("#cloudStatus");
     if (el) el.innerHTML = cloudStatusText(cloudCfg);
-    /* 云端恢复到本地：立即刷新界面，不等手动触发 */
-    if (r.action === "downloaded") {
+    /* 云端内容进入本地（恢复或合并）：立即刷新界面，不等手动触发 */
+    if (r.action === "downloaded" || r.action === "merged") {
       dirtyNotes.clear();
       reloadFromDiskNow();
       renderAll();
@@ -1363,7 +1365,7 @@ async function cloudSaveInputs() {
   try {
     const r = JSON.parse(await Bridge.cloudConfigSave({
       enabled: cloudCfg.enabled, email, secret: secret || null,
-      folder: folder || null, intervalMin: cloudCfg.intervalMin
+      folder: folder || null
     }));
     cloudCfg = r; cloudCfg.hasSecret = r.hasSecret;
     toast("云存储配置已保存");
@@ -1375,34 +1377,6 @@ async function cloudSaveInputs() {
 function bindCloudTab() {
   const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
   const st = $("#cloudStatus"); if (st) st.innerHTML = cloudStatusText(cloudCfg);
-  /* 授权码问号提示：浮层挂 body 顶层（position:fixed），悬停或点击显示，不被弹窗/导航裁剪 */
-  const q = $(".cloud-q");
-  if (q) {
-    let tip = null;
-    const hide = () => { if (tip) { tip.remove(); tip = null; } q.classList.remove("on"); };
-    const show = () => {
-      if (tip) return;
-      tip = document.createElement("div");
-      tip.className = "cloud-tip";
-      tip.textContent = q.getAttribute("data-tip") || "";
-      document.body.appendChild(tip);
-      const r = q.getBoundingClientRect();
-      const tw = tip.offsetWidth, th = tip.offsetHeight;
-      let x = Math.min(Math.max(8, r.left + r.width / 2 - tw / 2), innerWidth - tw - 8);
-      let y = r.bottom + 8;
-      if (y + th > innerHeight - 8) y = r.top - th - 8; /* 下方放不下则翻到上方 */
-      tip.style.left = Math.max(8, x) + "px";
-      tip.style.top = Math.max(8, y) + "px";
-      q.classList.add("on");
-    };
-    q.addEventListener("mouseenter", show);
-    q.addEventListener("mouseleave", hide);
-    q.addEventListener("focus", show);
-    q.addEventListener("blur", hide);
-    q.addEventListener("click", e => { e.stopPropagation(); tip ? hide() : show(); });
-    /* 点空白处或滚动时收起 */
-    document.addEventListener("click", hide);
-  }
   const sw = $("#setCloudOn"); if (sw) sw.checked = !!cloudCfg.enabled;
   on("#setCloudOn", "change", async e => {
     cloudCfg.enabled = e.target.checked;
@@ -1440,21 +1414,23 @@ function bindCloudTab() {
     if (!confirm("把云端数据恢复到本地？本地现有数据将被云端覆盖！")) return;
     cloudDoSync("download");
   });
-  const iv = $("#cloudInterval");
-  if (iv) iv.value = String(cloudCfg.intervalMin || 0);
-  on("#cloudInterval", "change", async e => {
-    cloudCfg.intervalMin = +e.target.value;
-    await cloudSaveInputs();
-    toast(+e.target.value > 0 ? `同步频次已更新（${e.target.selectedOptions[0].textContent}）` : "自动同步已关闭");
-  });
 }
 
-/* 自动同步：每 60 秒看一眼 cloud_status，due 就同步一次（静默） */
-async function cloudAutoTick() {
-  try {
-    const s = await Bridge.cloudStatus();
-    if (s && s.due) await cloudDoSync(null, true);
-  } catch {}
+/* 云端同步状态回传（启动/关闭时的自动同步结果） */
+function bindCloudEvents() {
+  Bridge.onCloudStatus(s => {
+    if (!s) return;
+    cloudReloadCfg().then(() => {
+      const el = $("#cloudStatus");
+      if (el) el.innerHTML = cloudStatusText(cloudCfg);
+    });
+    /* 合并结果改动了本地数据 → 立刻刷新界面 */
+    if (s.action === "downloaded" || s.action === "merged") {
+      dirtyNotes.clear();
+      reloadFromDiskNow();
+      renderAll();
+    }
+  });
 }
 
 function bindSettings() {
@@ -1523,6 +1499,11 @@ function bindTab() {
   on("#setClose", "change", e => { settings.closeToTray = e.target.value === "tray"; persistSettings(true); syncCloseHint(); });
   on("#setFreq", "change", e => { settings.freqDefault = e.target.value; persistSettings(true); });
   on("#setNotify", "change", e => { settings.defaultNotify = e.target.value; persistSettings(true); });
+  on("#setAutoUpdate", "change", e => {
+    settings.autoUpdateCheck = e.target.checked;
+    persistSettings(true);
+    toast(e.target.checked ? "已开启：每次启动自动检查更新" : "已关闭：不再启动时自动检查更新");
+  });
   on("#setPanelMonitor", "change", e => { settings.panelMonitor = e.target.value; persistSettings(true); toast("悬浮窗位置策略已更新"); });
   on("#setDensity", "change", e => { settings.listDensity = e.target.value; persistSettings(true); renderList(); toast(e.target.value === "compact" ? "列表已切换为紧凑模式" : "列表已切换为标准模式"); });
   on("#setStickDisplay", "change", e => {
@@ -1832,14 +1813,13 @@ addEventListener("focus", () => { refreshModeButtons(); });
   state.activeId = first ? first.id : null;
   renderAll();
   pickPending();
-  startReminderWatch();
+  startDisplayHeartbeat();
   QW.enableAltDrag("main");
-  /* 云存储：读配置 + 自动同步心跳（每 60 秒检查一次是否到期） */
+  /* 云存储：读配置并接收启动/退出自动同步的结果回传（同步本身在 Rust 侧触发） */
   await cloudReloadCfg();
-  setInterval(cloudAutoTick, 60_000);
-  cloudAutoTick();
-  /* 「打开软件时同步」：启动后静默把新数据端同步到旧数据端（两端一致则不触发） */
-  if (cloudCfg.enabled && cloudCfg.intervalMin === 1001) cloudDoSync(null, true);
+  bindCloudEvents();
   /* 上次退出时若处于浮窗模式：不重新弹出主界面，交给悬浮窗/钉屏 */
   if (getMode() !== "none") { try { await Bridge.winShow("main", false); } catch {} }
+  /* 启动后自动检查更新（默认开启，可在 设置 → 关于 关闭） */
+  setTimeout(() => { autoCheckUpdate(); }, 6000);
 })();

@@ -194,6 +194,18 @@
   function onWinShown(cb) {
     if (hasTauri() && T.event) { T.event.listen("win-shown", () => cb()); }
   }
+  /* Rust 提醒线程判定「到点」后发来的一次提醒（payload: {id,title,text,late}） */
+  function onReminderFire(cb) {
+    if (hasTauri() && T.event) {
+      T.event.listen("reminder-fire", e => { try { cb(typeof e.payload === "string" ? JSON.parse(e.payload) : e.payload); } catch {} });
+    }
+  }
+  /* 自动同步（启动/退出）结果回传 */
+  function onCloudStatus(cb) {
+    if (hasTauri() && T.event) {
+      T.event.listen("cloud-status", e => { try { cb(typeof e.payload === "string" ? JSON.parse(e.payload) : e.payload); } catch {} });
+    }
+  }
   async function showMain() {
     if (hasTauri()) { await T.core.invoke("show_main"); return; }
     localStorage.setItem("qingji.openPending", "1"); /* 调试回退：主标签页自行拾取 */
@@ -211,5 +223,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, onReminderFire, onCloudStatus, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
 })();

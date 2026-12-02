@@ -3,13 +3,16 @@
  * 存储载体：QQ 邮箱的一个专用文件夹（默认「轻记云存储」）。
  * 每次同步写一封邮件，正文是 JSON 封包；读取时取「更新时间最新」的那封。
  *
- * 同步规则（按需求）：
+ * 同步规则：
  *   - 第一次云存储 → 把本地上传
  *   - 本地无数据，或本地数据更新时间早于云端 → 把云端同步到本地
  *   - 否则 → 把本地上传
+ *   - 两端在同一周期内都改过数据 → 按记录粒度三方合并（见 merge_pack），
+ *     合并结果同时写回本地并上传，避免「后同步的那台把另一台的新增抹掉」
  */
 use crate::imap::{self, utf7, ImapConn};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 
 /// QQ 邮箱 IMAP 服务器
@@ -295,27 +298,181 @@ pub fn push_on<S: Read + Write>(
     Ok(())
 }
 
-/// 纯函数：依据本地与云端状态决定同步方向。
-/// 便于单测覆盖各种组合。两端更新时间相同视为一致（不触发同步）。
-pub fn decide_action(local_updated: i64, local_has_notes: bool, cloud: Option<i64>) -> &'static str {
-    match cloud {
-        // 云端还没有任何封包：第一次云存储 → 上传本地
-        None => "upload",
-        Some(cu) => {
-            if !local_has_notes {
-                // 本地无数据 → 从云端恢复
-                "download"
-            } else if local_updated < cu {
-                // 本地更新时间早于云端 → 以云端为准
-                "download"
-            } else if local_updated == cu {
-                // 两端一致 → 不触发同步
-                "uptodate"
+/// 纯函数：首次同步（还没有共同快照）时的方向判定。
+/// 之后两端都可能变，交由 merge_pack 做逐条合并，不再做整体方向选择。
+///   - 云端没有封包 → 上传本地（第一次云存储）
+///   - 本地没有备忘且没有共同快照 → 从云端恢复（新机器/刚清理）
+///   - 其余 → 合并
+pub fn initial_action(local_has_notes: bool, cloud_has_packet: bool) -> &'static str {
+    if !cloud_has_packet {
+        "upload"
+    } else if !local_has_notes {
+        "download"
+    } else {
+        "merge"
+    }
+}
+
+/* ─────────────── 双设备并发写入的三方合并 ───────────────
+ *
+ * 场景：同一个云存储账号在两台设备上短时间内都产生了新数据。
+ * 若只按「谁的整包更新时间新」整体覆盖，另一台的新增/修改会被抹掉。
+ * 这里按「记录」粒度做三方合并（base = 上次同步时的共同快照）：
+ *   - 只有一端变了 → 取变化的那端（含删除）
+ *   - 两端都变了  → 逐条比较 updated（其次 rev），新者胜；仍相同则保留本地
+ *   - 一端删除、另一端修改 → 保留修改（宁可多留一条，不静默丢内容）
+ * 合并结果再写回本地并上传，因此两台设备最终收敛到同一份数据。
+ */
+
+/// 参与合并的数据集合（键 → 记录列表的字段名）
+const MERGE_LISTS: [&str; 2] = ["notes", "cats"];
+
+#[derive(Debug, Clone)]
+pub struct MergeResult {
+    /// 合并后的完整数据（notes + cats）
+    pub data: Value,
+    /// 本地需要更新（合并结果与本地不同）
+    pub changed_local: bool,
+    /// 云端需要更新（合并结果与云端不同）
+    pub changed_cloud: bool,
+    /// 两端都改动过的记录条数（用于向用户说明发生过冲突）
+    pub conflicts: usize,
+}
+
+fn entity_rank(v: Option<&Value>) -> (i64, i64) {
+    match v {
+        None => (i64::MIN, i64::MIN),
+        Some(x) => (
+            x.get("updated").and_then(|u| u.as_i64()).unwrap_or(0),
+            x.get("rev").and_then(|u| u.as_i64()).unwrap_or(0),
+        ),
+    }
+}
+
+fn id_of(v: &Value) -> String {
+    v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+fn index_list(data: Option<&Value>, key: &str) -> Vec<Value> {
+    data.and_then(|d| d.get(key))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// 该数据里是否真的带有这个列表字段（用于区分「空集合」与「没有这个字段」）
+fn has_list(data: &Value, key: &str) -> bool {
+    data.get(key).map(|v| v.is_array()).unwrap_or(false)
+}
+
+/// 把整包规范化成「与顺序无关」的可比较文本，用于判断某端是否真的发生变化
+fn canonical(data: &Value) -> String {
+    let mut parts: Vec<String> = vec![];
+    for key in MERGE_LISTS.iter() {
+        let mut items: Vec<String> = index_list(Some(data), key)
+            .iter()
+            .map(|v| format!("{}={}", id_of(v), serde_json::to_string(v).unwrap_or_default()))
+            .collect();
+        items.sort();
+        parts.push(format!("{}:[{}]", key, items.join(",")));
+    }
+    parts.join("|")
+}
+
+fn pick_winner(local: Option<&Value>, cloud: Option<&Value>) -> Option<Value> {
+    match (local, cloud) {
+        (None, None) => None,
+        (Some(l), None) => Some(l.clone()),
+        (None, Some(c)) => Some(c.clone()),
+        (Some(l), Some(c)) => {
+            if entity_rank(Some(c)) > entity_rank(Some(l)) {
+                Some(c.clone())
             } else {
-                // 本地更新 → 上传本地
-                "upload"
+                Some(l.clone())
             }
         }
+    }
+}
+
+/// base / local / cloud 三份数据 → 合并结果。base 为 None 时按「无共同祖先」处理（并集）。
+pub fn merge_pack(base: Option<&Value>, local: &Value, cloud: &Value) -> MergeResult {
+    let mut out = serde_json::Map::new();
+    let mut conflicts = 0usize;
+
+    for key in MERGE_LISTS.iter() {
+        let l_arr = index_list(Some(local), key);
+        let r_arr = index_list(Some(cloud), key);
+        let b_arr = index_list(base, key);
+
+        /* 防御：某端的数据里根本没有这个字段（旧版本封包、不完整导出）时，
+           不能把「读不到」当成「全删了」——直接沿用有信息的那一端。 */
+        let l_has = has_list(local, key);
+        let r_has = has_list(cloud, key);
+        if !l_has && !r_has {
+            out.insert((*key).to_string(), Value::Array(b_arr));
+            continue;
+        }
+        if !l_has {
+            out.insert((*key).to_string(), Value::Array(r_arr));
+            continue;
+        }
+        if !r_has {
+            out.insert((*key).to_string(), Value::Array(l_arr));
+            continue;
+        }
+
+        let l_map: HashMap<String, Value> = l_arr.iter().map(|v| (id_of(v), v.clone())).collect();
+        let r_map: HashMap<String, Value> = r_arr.iter().map(|v| (id_of(v), v.clone())).collect();
+        let b_map: HashMap<String, Value> = b_arr.iter().map(|v| (id_of(v), v.clone())).collect();
+
+        // 顺序：先本地原有顺序，再补上仅云端存在的（保持云端顺序）→ 结果稳定可收敛
+        let mut order: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for v in l_arr.iter().chain(r_arr.iter()) {
+            let id = id_of(v);
+            if !id.is_empty() && seen.insert(id.clone()) {
+                order.push(id);
+            }
+        }
+
+        let mut merged: Vec<Value> = Vec::new();
+        for id in order {
+            let l = l_map.get(&id);
+            let r = r_map.get(&id);
+            let b = b_map.get(&id);
+            let l_changed = l != b;
+            let r_changed = r != b;
+            let winner = match (l_changed, r_changed) {
+                (false, false) => l.or(b).cloned(),
+                (true, false) => l.cloned(),
+                (false, true) => r.cloned(),
+                (true, true) => {
+                    conflicts += 1;
+                    pick_winner(l, r)
+                }
+            };
+            if let Some(v) = winner {
+                merged.push(v);
+            }
+        }
+        out.insert((*key).to_string(), Value::Array(merged));
+    }
+
+    // 保留本地独有的其它字段（如 version）
+    if let Some(obj) = local.as_object() {
+        for (k, v) in obj {
+            if !MERGE_LISTS.contains(&k.as_str()) && !out.contains_key(k) {
+                out.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    let data = Value::Object(out);
+    let c_local = canonical(&data);
+    MergeResult {
+        changed_local: c_local != canonical(local),
+        changed_cloud: c_local != canonical(cloud),
+        data,
+        conflicts,
     }
 }
 
@@ -352,29 +509,36 @@ mod tests {
     }
 
     #[test]
-    fn 云端无封包时上传() {
-        assert_eq!(decide_action(100, true, None), "upload");
-        assert_eq!(decide_action(0, false, None), "upload");
+    fn 云端无封包时首次同步上传本地() {
+        assert_eq!(initial_action(true, false), "upload");
+        assert_eq!(initial_action(false, false), "upload");
     }
 
     #[test]
-    fn 本地无数据时下载() {
-        assert_eq!(decide_action(0, false, Some(500)), "download");
+    fn 新机器无本地数据时首次同步取云端() {
+        assert_eq!(initial_action(false, true), "download");
     }
 
     #[test]
-    fn 本地早于云端时下载() {
-        assert_eq!(decide_action(100, true, Some(500)), "download");
+    fn 两端都有数据时走逐条合并() {
+        assert_eq!(initial_action(true, true), "merge");
     }
 
     #[test]
-    fn 两端一致不触发同步() {
-        assert_eq!(decide_action(500, true, Some(500)), "uptodate");
+    fn 两端一致时合并不产生写入() {
+        let same = json!({"notes":[{"id":"a","updated":500}], "cats":[]});
+        let r = merge_pack(Some(&same), &same, &same);
+        assert!(!r.changed_local && !r.changed_cloud, "等价于旧的「不触发同步」");
     }
 
     #[test]
-    fn 本地更新时上传() {
-        assert_eq!(decide_action(600, true, Some(500)), "upload");
+    fn 本地较新的改动合并后仍需上传() {
+        let base = json!({"notes":[{"id":"a","updated":100}], "cats":[]});
+        let local = json!({"notes":[{"id":"a","updated":600}], "cats":[]});
+        let cloud = base.clone();
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(r.data["notes"][0]["updated"], 600);
+        assert!(r.changed_cloud && !r.changed_local);
     }
 
     #[test]
@@ -688,5 +852,148 @@ mod mock_server_tests {
         let got = fetch_latest_on(&mut c, "轻记云存储").unwrap().unwrap();
         assert_eq!(got.updated, 50);
         assert_eq!(got.notes["notes"][0]["title"], "首条");
+    }
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ids(v: &Value, key: &str) -> Vec<String> {
+        v[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn 两端各自新增_合并为并集() {
+        let base = json!({"notes":[], "cats":[]});
+        let local = json!({"notes":[{"id":"a","updated":10}], "cats":[]});
+        let cloud = json!({"notes":[{"id":"b","updated":20}], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        let mut got = ids(&r.data, "notes");
+        got.sort();
+        assert_eq!(got, vec!["a", "b"]);
+        assert!(r.changed_local && r.changed_cloud, "两端都需要更新");
+        assert_eq!(r.conflicts, 0);
+    }
+
+    #[test]
+    fn 同一端修改_直接采纳() {
+        let base = json!({"notes":[{"id":"a","title":"旧","updated":1}], "cats":[]});
+        let local = base.clone();
+        let cloud = json!({"notes":[{"id":"a","title":"新","updated":9}], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(r.data["notes"][0]["title"], "新");
+        assert!(!r.changed_cloud);
+        assert_eq!(r.conflicts, 0, "只有一端变化不算冲突");
+    }
+
+    #[test]
+    fn 两端都改同一条_更新时间新者胜() {
+        let base = json!({"notes":[{"id":"a","title":"基","updated":1}], "cats":[]});
+        let local = json!({"notes":[{"id":"a","title":"本地","updated":50}], "cats":[]});
+        let cloud = json!({"notes":[{"id":"a","title":"云端","updated":80}], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(r.data["notes"][0]["title"], "云端");
+        assert_eq!(r.conflicts, 1);
+    }
+
+    #[test]
+    fn 两端同时刻修改_保留本地() {
+        let base = json!({"notes":[{"id":"a","title":"基","updated":1}], "cats":[]});
+        let local = json!({"notes":[{"id":"a","title":"本地","updated":50}], "cats":[]});
+        let cloud = json!({"notes":[{"id":"a","title":"云端","updated":50}], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(r.data["notes"][0]["title"], "本地");
+    }
+
+    #[test]
+    fn 一端删除另一端未改_删除生效() {
+        let base = json!({"notes":[{"id":"a","updated":1}], "cats":[]});
+        let local = json!({"notes":[], "cats":[]});
+        let cloud = base.clone();
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert!(r.data["notes"].as_array().unwrap().is_empty());
+        assert!(!r.changed_local, "本地已删除，合并结果与本地一致");
+    }
+
+    #[test]
+    fn 一端删除另一端修改_保留内容() {
+        let base = json!({"notes":[{"id":"a","title":"基","updated":1}], "cats":[]});
+        let local = json!({"notes":[], "cats":[]});
+        let cloud = json!({"notes":[{"id":"a","title":"云端改过","updated":7}], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(r.data["notes"][0]["title"], "云端改过", "宁可保留内容也不静默丢失");
+    }
+
+    #[test]
+    fn 无共同快照时取并集不丢数据() {
+        let local = json!({"notes":[{"id":"a","updated":10}], "cats":[{"id":"c1","updated":1}]});
+        let cloud = json!({"notes":[{"id":"b","updated":20}], "cats":[]});
+        let r = merge_pack(None, &local, &cloud);
+        assert_eq!(ids(&r.data, "notes").len(), 2);
+        assert_eq!(ids(&r.data, "cats").len(), 1);
+    }
+
+    #[test]
+    fn 合并结果与顺序无关() {
+        let base = json!({"notes":[], "cats":[]});
+        let a = json!({"notes":[{"id":"x","updated":1},{"id":"y","updated":2}], "cats":[]});
+        let b = json!({"notes":[{"id":"y","updated":2},{"id":"x","updated":1}], "cats":[]});
+        let r = merge_pack(Some(&base), &a, &b);
+        assert!(!r.changed_cloud, "内容相同仅顺序不同不应判定为需要上传");
+    }
+
+    #[test]
+    fn 两端一致时不产生任何写入() {
+        let same = json!({"notes":[{"id":"a","updated":5}], "cats":[]});
+        let r = merge_pack(Some(&same), &same, &same);
+        assert!(!r.changed_local && !r.changed_cloud);
+        assert_eq!(r.conflicts, 0);
+    }
+
+    #[test]
+    fn 合并幂等_两台设备可收敛() {
+        let base = json!({"notes":[{"id":"a","updated":1}], "cats":[]});
+        let local = json!({"notes":[{"id":"a","updated":1},{"id":"l","updated":60}], "cats":[]});
+        let cloud = json!({"notes":[{"id":"a","updated":1},{"id":"r","updated":70}], "cats":[]});
+        let m1 = merge_pack(Some(&base), &local, &cloud);
+        // 另一台设备拿到同一份云端封包后再合并，结果应一致
+        let m2 = merge_pack(Some(&base), &cloud, &m1.data);
+        assert_eq!(canonical(&m1.data), canonical(&m2.data));
+    }
+
+    #[test]
+    fn 分类合并保留本地新增并跟随云端删除() {
+        let base = json!({"notes":[], "cats":[{"id":"work","updated":1}]});
+        let local = json!({"notes":[], "cats":[{"id":"work","updated":1},{"id":"life","updated":9}]});
+        let cloud = json!({"notes":[], "cats":[]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        // work 在云端被删除（base 有、云端无、本地未改）→ 删除生效；
+        // life 是本地新增（云端没有对应记录）→ 保留
+        assert_eq!(ids(&r.data, "cats"), vec!["life"]);
+    }
+
+    #[test]
+    fn 某端缺少字段时不误判为全部删除() {
+        let base = json!({"notes":[{"id":"a","updated":1}], "cats":[{"id":"work","updated":1}]});
+        let local = base.clone();
+        // 云端封包只有 notes、没有 cats（旧版本/不完整）
+        let cloud = json!({"notes":[{"id":"a","updated":1}]});
+        let r = merge_pack(Some(&base), &local, &cloud);
+        assert_eq!(ids(&r.data, "cats"), vec!["work"], "不能因为云端没这个字段就删掉本地分类");
+    }
+
+    #[test]
+    fn 两端都缺字段时沿用共同快照() {
+        let base = json!({"notes":[{"id":"a","updated":1}], "cats":[{"id":"work","updated":1}]});
+        let r = merge_pack(Some(&base), &json!({}), &json!({}));
+        assert_eq!(ids(&r.data, "notes"), vec!["a"]);
+        assert_eq!(ids(&r.data, "cats"), vec!["work"]);
     }
 }

@@ -28,6 +28,8 @@
       panelMonitor: "cursor",  /* 悬浮窗所在屏：cursor=跟随鼠标所在屏 | primary=主屏 */
       listDensity: "standard", /* 列表密度：standard=标准（含摘要与关键元信息）| compact=紧凑 */
       lastBackup: null,         /* 上次备份时间戳 */
+      autoUpdateCheck: true,    /* 启动后自动检查更新（设置 → 关于 可关） */
+      updateSeen: null,         /* 已提示过的新版本 {version, at}，避免重复打扰 */
       stick: { opacity: 45, onTop: false, pinned: false, x: null, y: null, w: 380, h: 440, displayMode: "desktop" },
       workClock: { enabled: false, on: "09:00", off: "18:00" }  /* 班次倒计时 */
     };
