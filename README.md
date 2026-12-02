@@ -3,7 +3,7 @@
 低占用 Windows 桌面备忘录。Tauri v2（Rust 后端 + 纯静态 HTML/CSS/JS 前端，无打包器）。
 当前版本：**v1.4.0**，标识 `com.qingji.desktop`。
 
-## 目录结构（已整理，无重复目录）
+## 目录结构
 ```
 qingji-desktop-src/
 ├─ src-tauri/          Rust 后端（main.rs、update.rs、Cargo.toml、tauri.conf.json）
@@ -44,7 +44,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 官方 NSIS/MSI 打包：`npx tauri build`（需能访问 GitHub 下载 NSIS/WiX 工具集；本机该 CDN 不稳定，故改用上面的自研安装程序）。
 
-## 发布新版本（一条命令）
+## 发布新版本
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.2.0 -Summary "what changed"
 # 只想本地验证、不推 GitHub：加 -NoPush
