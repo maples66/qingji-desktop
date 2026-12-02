@@ -98,7 +98,7 @@ function panelMenuItems() {
     { key: "open", label: state === "panel" ? "收起面板" : "展开面板", run: () => setState(state === "panel" ? "peek" : "panel", true) },
     { key: "main", label: "打开主界面", run: () => backToMain() },
     { key: "desk", label: onlyDesk ? "改为始终显示" : "改为仅桌面显示", run: () => { settings.floatOnlyDesktop = !onlyDesk; persistSettings(true); syncWants(); } },
-    { key: "off", label: "关闭悬浮窗", run: () => { settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true); } },
+    { key: "off", label: "关闭悬浮窗", run: () => { closeFloat(); } },
   ];
 }
 document.addEventListener("contextmenu", e => {
@@ -175,14 +175,21 @@ $("#grip").addEventListener("click", () => {
 });
 $("#openPanel").addEventListener("click", () => { readId = null; previewOpen = false; setState("panel", true); });
 $("#panelX").addEventListener("click", () => { readId = null; previewOpen = false; setState("peek", true); });
+/* 关闭悬浮窗 = 销毁面板窗口（回收渲染进程）。
+   applyMode 之前先把设置落盘；销毁由 Rust 完成，之后不能再 await 自己。 */
+async function closeFloat() {
+  settings.activeMode = "none";
+  try { await Bridge.configSave(Object.assign({ version: 2 }, settings)); } catch {}
+  Bridge.applyMode("none");
+}
 function backToMain() {
-  settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true);
+  closeFloat();
   Bridge.showMain();
 }
 $("#panelHome").addEventListener("click", backToMain);
 $("#toHost").addEventListener("click", backToMain);
 $("#hideBtn").addEventListener("click", () => {           /* 收起 = 关闭悬浮窗模式（主界面不受影响） */
-  settings.activeMode = "none"; persistSettings(); Bridge.applyMode("none"); setState("hidden", true);
+  closeFloat();
 });
 $("#pBody").addEventListener("click", e => onOpenClick(e));
 $("#cList").addEventListener("click", e => {
@@ -258,6 +265,14 @@ QW.mountWorkClock($("#phClock"), {
 
 /* ── 启动 ── */
 (async function boot() {
+  /* 窗口是按需新建的：mode-changed 事件可能在监听器注册前就发过了。
+     先读一次配置，若本次就是为「悬浮窗」而建的，给一段宽限期，
+     避免 reload() 里的 syncWants() 因为「前台此刻不是桌面」刚建好就把自己藏回去。 */
+  try {
+    const c0 = window.QD.migrateSettings(await Bridge.configLoad());
+    settings = c0;
+    if (c0.activeMode === "dock") markExplicit(6000);
+  } catch {}
   await reload();
   Bridge.onChange(raw => {
     try { const d = window.QD.migrateData(JSON.parse(raw)); notes = d.notes; cats = d.cats; render(); syncWants(); } catch {}

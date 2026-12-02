@@ -1,7 +1,7 @@
 # 轻记 QingJi
 
 低占用 Windows 桌面备忘录。Tauri v2（Rust 后端 + 纯静态 HTML/CSS/JS 前端，无打包器）。
-当前版本：**v1.3.0（正式版）**，标识 `com.qingji.desktop`。
+当前版本：**v1.3.2（本地测试版）**，标识 `com.qingji.desktop`。
 
 ## 目录结构（已整理，无重复目录）
 ```
@@ -96,3 +96,23 @@ csc 编译安装向导 → `/selftest` + `/dryrun` 自检 → 打 zip → `git c
 用 jsdom 写临时 harness 加载 `ui/*.html` 并模拟点击，可验证模式互斥、筛选、右键菜单、排序、备份流程等交互；
 注意给 document 一个真实 URL（opaque origin 下 localStorage 会抛 SecurityError）、polyfill `matchMedia`、
 `runScripts: "outside-only"`；`bridge.js` 在无 `window.__TAURI__` 时会自动降级到 localStorage。
+
+
+## 内存占用（v1.3.2 起）
+
+悬浮窗 / 钉屏 / 计时窗改为**按需创建、用完即毁**：启动时不再预建这三个 WebView2 窗口，
+模式切走或关闭时真正销毁窗口、回收其渲染进程。
+
+> 隐藏的 WebView2 窗口**不会**释放内存——它仍占一个独立渲染进程（约 30~50 MB 私有内存）。
+> 这是此前「只开主界面也吃掉上百 MB」的根因。
+
+实测（同一机器 A/B）：
+
+| 场景 | 改前（私有内存） | 改后 |
+|---|---|---|
+| 关闭到托盘空闲 | 249 MB | **145 MB** |
+| 悬浮窗模式 | 263 MB | **166 MB** |
+| 钉屏模式 | ~250 MB | **182 MB** |
+
+工作集同步下降（623 MB → 410 MB）。Tauri 单窗口应用的私有内存下限约 90~120 MB
+（Chromium 内核 + 一个渲染进程 + GPU 合成），这是 WebView2 技术栈的固有成本。

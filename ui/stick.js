@@ -23,8 +23,10 @@ function persistData(immediate) {
 function persistSettings(immediate) {
   clearTimeout(persistSettings.t);
   const obj = Object.assign({ version: 2 }, settings);
-  if (immediate) Bridge.configSave(obj);
-  else persistSettings.t = setTimeout(() => Bridge.configSave(obj), 300);
+  if (immediate) { persistSettings.t = null; return Bridge.configSave(obj); }
+  return new Promise(res => {
+    persistSettings.t = setTimeout(() => Bridge.configSave(obj).then(res), 300);
+  });
 }
 const persist = persistData;
 
@@ -86,8 +88,13 @@ async function remember() {
 async function restore() {
   const s = settings.stick;
   try {
-    if (s.w) await w.setSize(new (window.__TAURI__.window.PhysicalSize)(s.w, s.h));
-    if (s.x != null) await w.setPosition(new (window.__TAURI__.window.PhysicalPosition)(s.x, s.y));
+    /* 只有真正拖动过才套用几何：默认的 380/440 是逻辑尺寸，
+       当成物理尺寸套用会在高 DPI 下把便签缩小。
+       winGeo 存的 w/h 是物理像素，两边一致。 */
+    if (s.x != null) {
+      if (s.w) await w.setSize(new (window.__TAURI__.window.PhysicalSize)(s.w, s.h));
+      await w.setPosition(new (window.__TAURI__.window.PhysicalPosition)(s.x, s.y));
+    }
   } catch {}
   geoReady = true;   /* 恢复完成后再开始记录几何 */
 }
@@ -125,7 +132,7 @@ function stickMenuItems() {
     { key: "lock", label: pinned ? "解锁（可拖动 / 触碰显形）" : "锁定（固定位置与透明度）", run: () => { settings.stick.pinned = !pinned; applyPin(); persistSettings(true); } },
     { key: "mode", label: always ? "改为仅桌面显示" : "改为始终显示", run: () => { settings.stick.displayMode = always ? "desktop" : "always"; applyTop(); persistSettings(true); syncVis(); } },
     { key: "main", label: "打开主界面", run: () => Bridge.showMain() },
-    { key: "off", label: "关闭钉屏", run: () => { settings.activeMode = "none"; lastSent = null; remember(); persistSettings(); winVisible = false; Bridge.applyMode("none"); Bridge.winShow("stick", false); } },
+    { key: "off", label: "关闭钉屏", run: () => { closeStick(); } },
   ];
   const ops = [25, 45, 65, 85, 100].map(v => ({
     key: "op" + v,
@@ -218,8 +225,33 @@ QW.bindQuickSave("#sQuick", "#sTip", {
   afterSave: () => { readId = null; render(); },
   tipText: "回车保存"
 });
-$("#sToMain").onclick = () => { settings.activeMode = "none"; lastSent = null; remember(); persistSettings(); winVisible = false; Bridge.applyMode("none"); Bridge.winShow("stick", false); Bridge.showMain(); };
-$("#sX").onclick = async () => { settings.activeMode = "none"; lastSent = null; remember(); persistSettings(); winVisible = false; Bridge.applyMode("none"); await Bridge.winShow("stick", false); };
+/* 关闭钉屏 = 销毁便签窗口（回收渲染进程）。
+   applyMode 之前先同步落盘设置与几何；销毁由 Rust 完成，之后不能再 await 自己。 */
+async function closeStick() {
+  settings.activeMode = "none";
+  lastSent = null;
+  try { await remember(); } catch {}
+  try { await persistSettings(true); } catch {}
+  winVisible = false;
+  Bridge.applyMode("none");
+}
+$("#sToMain").onclick = async () => {
+  settings.activeMode = "none";
+  lastSent = null;
+  try { await remember(); } catch {}
+  try { await persistSettings(true); } catch {}
+  winVisible = false;
+  Bridge.showMain();
+  Bridge.applyMode("none");
+};
+$("#sX").onclick = async () => {
+  settings.activeMode = "none";
+  lastSent = null;
+  try { await remember(); } catch {}
+  try { await persistSettings(true); } catch {}
+  winVisible = false;
+  Bridge.applyMode("none");
+};
 $("#sOpBtn").onclick = e => { e.stopPropagation(); $("#opPop").hidden = !$("#opPop").hidden; };
 $("#opPop").addEventListener("pointerdown", e => e.stopPropagation());
 let opT = null;
@@ -250,7 +282,20 @@ QW.mountWorkClock($("#shClock"), {
 
 /* ── 启动 ── */
 (async function boot() {
+  /* 窗口是按需新建的：mode-changed 事件可能在页面注册监听器之前就发过了。
+     先读一次配置自举——若本次就是为「钉屏」而建的，给宽限期，
+     并先恢复上次的位置/大小，再让窗口显示出来（否则会先在默认位置闪一下）。 */
+  try {
+    const c0 = window.QD.migrateSettings(await Bridge.configLoad());
+    settings = c0;
+    if (c0.activeMode === "stick") { markExplicit(6000); winVisible = true; }
+  } catch {}
   await reload();
+  if (settings.activeMode === "stick") {
+    /* 恢复上次的位置/大小后再显示，避免便签先在默认位置闪一下再跳走 */
+    try { await restore(); } catch {}
+    Bridge.winShow("stick", true);
+  }
   Bridge.onChange(raw => { try { const d = window.QD.migrateData(JSON.parse(raw)); notes = d.notes; cats = d.cats; render(); } catch {} });
   Bridge.onConfigChanged(cfg => { try { settings = cfg; applyThemeOnly(); } catch {} });
   Bridge.onWinShown(() => { if (settings.stick.x) restore(); applyOpacity(); render(); });

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 
 mod update;
@@ -551,6 +552,148 @@ fn revive_window(win: &tauri::WebviewWindow) {
     let _ = win.set_focus();
 }
 
+/// ── 浮窗按需创建 / 销毁（内存优化核心）──
+///
+/// 这三个窗口原本在 `tauri.conf.json` 里静态声明，Tauri 会在启动时就把
+/// 4 个 WebView2 全部建好并**一直存活**（`hide()` 不会释放渲染进程）：
+/// 每个 renderer 约 30~50 MB 私有内存，整机常驻因此逼近 280 MB。
+/// 现在改为「用到才创建、不用立即 destroy」，只看主界面时只剩 1 个 renderer。
+///
+/// 参数必须与原先的窗口声明逐一对应，尤其是 `stick` 的标题：
+/// 桌面感知靠 `FindWindowExW` 按标题定位便签窗口（见 STICK_WIN_TITLE）。
+fn ensure_window(app: &AppHandle, label: &str) -> Result<(WebviewWindow, bool), String> {
+    ensure_window_with(app, label, None, None)
+}
+
+/// 同上，但可注入一段初始化脚本（新窗口的页面在加载前就能拿到上下文，
+/// 不用等「窗口建好 → 事件送达」这种有时序竞态的传递方式），
+/// 并可指定「页面加载完成后要做什么」（例如把窗口显示出来）。
+fn ensure_window_with(
+    app: &AppHandle,
+    label: &str,
+    init_script: Option<String>,
+    on_loaded: Option<Box<dyn Fn(WebviewWindow) + Send + Sync>>,
+) -> Result<(WebviewWindow, bool), String> {
+    if let Some(w) = app.get_webview_window(label) {
+        return Ok((w, false));
+    }
+    struct Spec {
+        title: &'static str,
+        url: &'static str,
+        w: f64,
+        h: f64,
+        min: Option<(f64, f64)>,
+        on_top: bool,
+        resizable: bool,
+        center: bool,
+    }
+    let spec = match label {
+        "panel" => Spec {
+            title: "轻记悬浮窗", url: "panel.html", w: 62.0, h: 104.0,
+            min: None, on_top: true, resizable: false, center: false,
+        },
+        "stick" => Spec {
+            title: STICK_WIN_TITLE, url: "stick.html", w: 380.0, h: 440.0,
+            min: Some((320.0, 260.0)), on_top: false, resizable: true, center: true,
+        },
+        "timer" => Spec {
+            title: "轻记计时", url: "timer.html", w: 268.0, h: 140.0,
+            min: Some((268.0, 140.0)), on_top: true, resizable: false, center: false,
+        },
+        other => return Err(format!("未知的浮窗 label: {other}")),
+    };
+
+    let mut b = WebviewWindowBuilder::new(app, label, WebviewUrl::App(spec.url.into()))
+        .title(spec.title)
+        .inner_size(spec.w, spec.h)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(spec.on_top)
+        .skip_taskbar(true)
+        .resizable(spec.resizable)
+        .shadow(false)
+        .focused(false)
+        .visible(false);
+    if let Some((mw, mh)) = spec.min {
+        b = b.min_inner_size(mw, mh);
+    }
+    if spec.center {
+        b = b.center();
+    }
+    if let Some(js) = init_script {
+        b = b.initialization_script(js);
+    }
+    if let Some(cb) = on_loaded {
+        b = b.on_page_load(move |win, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                cb(win);
+            }
+        });
+    }
+    let win = b.build().map_err(|e| e.to_string())?;
+    /* 新建的窗口一律先隐藏：位置与显隐交给它自己的页面决定
+       （面板用 dock_layout 贴右缘、便签用 restore() 恢复上次位置），
+       Rust 这里抢先 show 会让窗口先在默认位置闪一下再跳走。 */
+    Ok((win, true))
+}
+
+/// 销毁浮窗，释放它的 WebView2 渲染进程。
+/// 钉屏在销毁前由 Rust 兜底保存几何：前端记位置带防抖，
+/// 「刚拖动完就关闭」时可能来不及落盘。
+///
+/// 销毁被推迟到本轮命令返回之后（run_on_main_thread 排队执行）：
+/// 触发销毁的往往就是这个窗口自己（面板点「关闭悬浮窗」），
+/// 立刻 destroy 会让它的 IPC 响应发不出去、后续指令也随窗口一起消失。
+fn close_window(app: &AppHandle, label: &str) {
+    let Some(w) = app.get_webview_window(label) else { return };
+    if label == "stick" {
+        save_stick_geo(app, &w);
+    }
+    /* 销毁推迟到下一轮事件循环之后：
+       触发销毁的往往就是这个窗口自己（面板点「关闭悬浮窗」），
+       立刻 destroy 会让它的 IPC 响应发不出去、后续指令也随窗口一起消失。
+       这里用「后台线程 + 短暂延时」而不是 run_on_main_thread，
+       因为后者在主线程调用时会立即执行（见 wry 的 send_user_message）。 */
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let _ = app2.run_on_main_thread(move || {
+            let _ = w.destroy();
+        });
+    });
+}
+
+/// 把钉屏当前物理位置/尺寸写回配置文件的 stick 段（保留其它字段）。
+fn save_stick_geo(app: &AppHandle, win: &WebviewWindow) {
+    let (Ok(p), Ok(sz)) = (win.outer_position(), win.outer_size()) else { return };
+    let Some(path) = config_path(app).ok() else { return };
+    let mut root = read_config(app);
+    if !root.is_object() {
+        root = serde_json::json!({});
+    }
+    if let Some(obj) = root.as_object_mut() {
+        let s = obj
+            .entry("stick")
+            .or_insert_with(|| serde_json::json!({}));
+        if let Some(so) = s.as_object_mut() {
+            so.insert("x".into(), serde_json::json!(p.x));
+            so.insert("y".into(), serde_json::json!(p.y));
+            so.insert("w".into(), serde_json::json!(sz.width));
+            so.insert("h".into(), serde_json::json!(sz.height));
+        }
+    }
+    let _ = fs::write(&path, serde_json::to_string(&root).unwrap_or_default());
+}
+
+/// 读配置文件（失败返回空对象，调用方按缺省处理）。
+fn read_config(app: &AppHandle) -> serde_json::Value {
+    let Ok(path) = config_path(app) else {
+        return serde_json::json!({});
+    };
+    let raw = fs::read_to_string(&path).unwrap_or_default();
+    serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}))
+}
+
 #[tauri::command]
 fn show_main(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
@@ -560,8 +703,17 @@ fn show_main(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn win_show(app: AppHandle, label: String, visible: bool) -> Result<(), String> {
-    let w = app.get_webview_window(&label).ok_or("window missing".to_string())?;
+async fn win_show(app: AppHandle, label: String, visible: bool) -> Result<(), String> {
+    let (w, created) = match app.get_webview_window(&label) {
+        Some(w) => (w, false),
+        None => {
+            /* 窗口已按需销毁：要显示就重建；要求隐藏而它本就不存在，无事可做 */
+            if !visible {
+                return Ok(());
+            }
+            ensure_window(&app, &label)?
+        }
+    };
     if visible {
         revive_window(&w);
         let _ = w.emit("win-shown", "");
@@ -570,6 +722,7 @@ fn win_show(app: AppHandle, label: String, visible: bool) -> Result<(), String> 
         let _ = w.unminimize();
         let _ = w.hide();
     }
+    let _ = created;
     Ok(())
 }
 
@@ -808,37 +961,55 @@ fn win_geo(app: AppHandle, label: String) -> Result<String, String> {
 /// 用与托盘相同的「定向 emit」直接通知目标窗口，避免广播在隐藏窗口上不可靠；
 /// 同时由 Rust 直接隐藏非活动窗口，保证「关得掉」与互斥。
 fn apply_mode_inner(app: &AppHandle, mode: &str) {
-    /* 模式必须落盘：否则配置文件与实际模式不一致，
-       钉屏/悬浮窗的自我判定（activeMode）会在下次刷新时把自己藏掉 */
+    /* 模式必须先落盘再建窗：新建窗口的 JS 可能来不及收事件，它会从配置里读模式自举。
+       另外托盘切换时前端窗口可能隐藏、收不到广播，落盘保证「配置 = 实际模式」 */
     let _ = persist_active_mode(app, mode);
+    // 先通知仍然存活的窗口（含被隐藏的主界面，它靠这个同步按钮状态）
     if let Some(p) = app.get_webview_window("panel") {
         let _ = p.emit("mode-changed", mode);
     }
     if let Some(s) = app.get_webview_window("stick") {
         let _ = s.emit("mode-changed", mode);
     }
-    // 主界面也同步按钮状态（即使它当前被隐藏，定向 emit 仍能送达）
     if let Some(m) = app.get_webview_window("main") {
         let _ = m.emit("mode-changed", mode);
     }
+    // 再销毁不该存在的浮窗，回收它们的 WebView2 渲染进程（互斥 + 省内存）
     match mode {
         "dock" => {
-            if let Some(s) = app.get_webview_window("stick") { let _ = s.unminimize(); let _ = s.hide(); }
-            if let Some(p) = app.get_webview_window("panel") { revive_window(&p); }
+            close_window(app, "stick");
+            let (p, created) = match ensure_window(app, "panel") {
+                Ok(v) => v,
+                Err(_) => return,
+            };
+            if !created {
+                /* 已存在的面板：直接唤回（位置由它自己的 dock_layout 负责） */
+                revive_window(&p);
+            }
+            /* 新建的面板：隐藏着等它的页面 boot() → reload() → syncWants()
+               → dock_layout 贴到右缘并显示；这里抢先 show 会闪一下 */
         }
         "stick" => {
-            if let Some(p) = app.get_webview_window("panel") { let _ = p.unminimize(); let _ = p.hide(); }
-            if let Some(s) = app.get_webview_window("stick") { revive_window(&s); }
+            close_window(app, "panel");
+            let (s, created) = match ensure_window(app, "stick") {
+                Ok(v) => v,
+                Err(_) => return,
+            };
+            if !created {
+                revive_window(&s);
+            }
+            /* 新建的便签：页面 boot() 会读配置自举（activeMode=stick），
+               先 restore() 恢复上次位置再显示，避免在默认位置闪一下 */
         }
         _ => {
-            if let Some(p) = app.get_webview_window("panel") { let _ = p.hide(); }
-            if let Some(s) = app.get_webview_window("stick") { let _ = s.hide(); }
+            close_window(app, "panel");
+            close_window(app, "stick");
         }
     }
 }
 
 #[tauri::command]
-fn apply_mode(app: AppHandle, mode: String) -> Result<(), String> {
+async fn apply_mode(app: AppHandle, mode: String) -> Result<(), String> {
     apply_mode_inner(&app, &mode);
     Ok(())
 }
@@ -919,20 +1090,28 @@ fn timer_save_pos(app: AppHandle) -> Result<(), String> {
 /// 计时悬浮窗：开始计时后隐藏主界面 / 悬浮窗 / 钉屏，只留计时浮窗浮在最上层。
 /// origin 记录计时是从哪个界面开始的，结束后回到那个界面。
 #[tauri::command]
-fn timer_start(app: AppHandle, note_id: String, title: String, origin: String) -> Result<(), String> {
+async fn timer_start(app: AppHandle, note_id: String, title: String, origin: String) -> Result<(), String> {
     for label in ["main", "panel", "stick"] {
         if let Some(w) = app.get_webview_window(label) {
             let _ = w.hide();
         }
     }
     let payload = serde_json::json!({ "id": note_id, "title": title, "origin": origin });
-    if let Some(t) = app.get_webview_window("timer") {
-        let _ = t.emit("timer-show", payload.to_string());
+    /* 计时窗按需创建（不再常驻）：上下文通过初始化脚本注入，
+       页面在加载前就能拿到，不依赖「建窗 → 发事件」的时序。
+       窗口先隐藏着，等页面加载完成再摆位置并显示，避免白闪。 */
+    let js = format!(
+        "window.__QINGJI_TIMER_CTX = {};",
+        payload.to_string()
+    );
+    let app2 = app.clone();
+    let place = move |t: WebviewWindow| {
+        let _ = t.set_always_on_top(true);
         /* 贴到鼠标所在屏幕的右下角，避开任务栏；用户拖动过的位置优先 */
-        let (wx, wy, ww, wh, scale) = cursor_work_area(&app);
+        let (wx, wy, ww, wh, scale) = cursor_work_area(&app2);
         let w_phys = (268.0 * scale).round() as i32;
         let h_phys = (140.0 * scale).round() as i32;
-        let (x, y) = match saved_timer_pos(&app) {
+        let (x, y) = match saved_timer_pos(&app2) {
             Some((sx, sy)) => (sx, sy),
             None => (
                 wx + ww - w_phys - (24.0 * scale) as i32,
@@ -941,28 +1120,46 @@ fn timer_start(app: AppHandle, note_id: String, title: String, origin: String) -
         };
         let _ = t.set_size(PhysicalSize::new(w_phys as u32, h_phys as u32));
         let _ = t.set_position(PhysicalPosition::new(x, y));
-        let _ = t.set_always_on_top(true);
         let _ = t.show();
         let _ = t.set_focus();
+    };
+    if let Ok((t, created)) = ensure_window_with(&app, "timer", Some(js), Some(Box::new(place))) {
+        let _ = t.emit("timer-show", payload.to_string());
+        if !created {
+            /* 窗口已存在（复用）：直接摆好位置显示 */
+            let (wx, wy, ww, wh, scale) = cursor_work_area(&app);
+            let w_phys = (268.0 * scale).round() as i32;
+            let h_phys = (140.0 * scale).round() as i32;
+            let (x, y) = match saved_timer_pos(&app) {
+                Some((sx, sy)) => (sx, sy),
+                None => (
+                    wx + ww - w_phys - (24.0 * scale) as i32,
+                    wy + wh - h_phys - (24.0 * scale) as i32,
+                ),
+            };
+            let _ = t.set_size(PhysicalSize::new(w_phys as u32, h_phys as u32));
+            let _ = t.set_position(PhysicalPosition::new(x, y));
+            let _ = t.set_always_on_top(true);
+            let _ = t.show();
+            let _ = t.set_focus();
+        }
     }
     Ok(())
 }
 
-/// 结束计时：隐藏计时浮窗，回到计时开始的界面。
+/// 结束计时：销毁计时浮窗（回收它的渲染进程），回到计时开始的界面。
 #[tauri::command]
-fn timer_end(app: AppHandle, origin: String) -> Result<(), String> {
-    if let Some(t) = app.get_webview_window("timer") {
-        let _ = t.hide();
-    }
+async fn timer_end(app: AppHandle, origin: String) -> Result<(), String> {
+    close_window(&app, "timer");
     match origin.as_str() {
         "panel" => {
-            if let Some(p) = app.get_webview_window("panel") {
+            if let Ok((p, _)) = ensure_window(&app, "panel") {
                 revive_window(&p);
                 let _ = p.emit("win-shown", "");
             }
         }
         "stick" => {
-            if let Some(s) = app.get_webview_window("stick") {
+            if let Ok((s, _)) = ensure_window(&app, "stick") {
                 revive_window(&s);
                 let _ = s.emit("win-shown", "");
             }
@@ -1460,11 +1657,16 @@ fn main() {
                 .build(app)?;
 
             // 主窗口首次显示 + 启动桌面感知线程
-            // 上次若处于悬浮窗/钉屏模式，则开机不弹主界面，直接由浮窗承接
-            if active_mode(app.handle()) == "none" {
+            // 上次若处于悬浮窗/钉屏模式，则开机不弹主界面，直接由浮窗承接。
+            // 浮窗现在不再于配置里静态声明（否则 4 个 WebView2 从启动起常驻），
+            // 所以这里必须按上次的模式把它们重建出来，否则重启后浮窗会消失。
+            let boot_mode = active_mode(app.handle());
+            if boot_mode == "none" {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.show();
                 }
+            } else {
+                apply_mode_inner(app.handle(), &boot_mode);
             }
             spawn_desktop_watch(app.handle());
             spawn_heartbeat(app.handle());

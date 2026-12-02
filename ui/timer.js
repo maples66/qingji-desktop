@@ -16,12 +16,14 @@ async function reload() {
     const d = window.QD.migrateData(await Bridge.load());
     notes = d.notes; cats = d.cats;
   } catch {}
-  /* 计时上下文同时存在配置里：即使事件没送达，轮询配置也能拿到 */
+  /* 计时上下文：窗口是按需新建的，Rust 用初始化脚本注入（不依赖事件时序） */
+  const injected = window.__QINGJI_TIMER_CTX;
   try {
     const cfg = window.QD.migrateSettings(await Bridge.configLoad());
     setTheme(resolveTheme(cfg.theme));
-    if (cfg.timer && cfg.timer.id && (!cur || cur.id !== cfg.timer.id)) {
-      cur = { id: cfg.timer.id, title: cfg.timer.title || "", origin: cfg.timer.origin || "main" };
+    const ctx = injected || cfg.timer;
+    if (ctx && ctx.id && (!cur || cur.id !== ctx.id)) {
+      cur = { id: ctx.id, title: ctx.title || "", origin: ctx.origin || "main" };
     }
   } catch {}
 }
@@ -88,16 +90,16 @@ $("#tfStop").onclick = async () => {
       });
       if (!updated) return;
       await clearTimerCtx();
-      await Bridge.timerEnd(origin);
       cur = null;
+      Bridge.timerEnd(origin);   /* 计时窗由 Rust 销毁，销毁后不能 await 自己 */
     }, "结束并标记完成", "继续计时");
 };
 
 /* 返回：回到进入计时前的界面，计时状态保持不变 */
 $("#tfBack").onclick = async () => {
   const origin = cur ? cur.origin : "main";
-  await Bridge.timerEnd(origin);
   cur = null;
+  Bridge.timerEnd(origin);   /* 同上：先清自身状态再请求销毁 */
 };
 
 /* 自由拖动：手动跟随指针移动窗口（不依赖系统原生拖动，行为更可控）。
