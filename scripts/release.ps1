@@ -45,7 +45,7 @@ Set-FirstVersion $pkg   '("version"\s*:\s*"[^"]*")' $Version
 $installerCs = Join-Path $root "installer\QingJiInstaller.cs"
 if (Test-Path $installerCs) {
   $txt = [System.IO.File]::ReadAllText($installerCs, [System.Text.UTF8Encoding]::new($false))
-  $txt2 = $txt -replace 'Version = "d+.d+.d+"', ('Version = "' + $Version + '"')
+  $txt2 = $txt -replace 'Version = "\d+\.\d+\.\d+"', ('Version = "' + $Version + '"')
   if ($txt2 -ne $txt) {
     [System.IO.File]::WriteAllText($installerCs, $txt2, [System.Text.UTF8Encoding]::new($false))
     Write-Host "  bumped: installer/QingJiInstaller.cs"

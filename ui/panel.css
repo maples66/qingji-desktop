@@ -119,7 +119,10 @@ html,body{background:transparent}
   box-shadow:none;
   opacity:var(--sop);transition:opacity .22s ease;
 }
-.stick.reveal,.stick:has(input:focus),.stick:has(.pl:hover){opacity:1}
+/* 显形有三条路径：鼠标进入整体（.reveal）、正在输入框里打字、鼠标停在列表项上。
+   锁定状态必须把「触碰」这两条都关掉，否则碰主体仍会变全不透明；
+   输入框聚焦仍保持清晰（那时用户正在打字）。 */
+.stick.reveal:not(.locked),.stick:has(input:focus),.stick:not(.locked):has(.pl:hover){opacity:1}
 .sh{flex:none;height:38px;display:flex;align-items:center;gap:7px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);background:var(--bg-app)}
 .sh.movable{cursor:grab}
 .sh-t{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0;max-width:92px}

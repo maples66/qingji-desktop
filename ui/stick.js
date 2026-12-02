@@ -47,6 +47,10 @@ function applyPin() {
   $("#sPin").title = pinned ? "已锁定：位置与大小固定，鼠标触碰不改变透明度（点击解锁）" : "未锁定：可拖动、可调整大小，鼠标触碰时取消透明（点击锁定）";
   $("#sResize").hidden = pinned;
   $("#sHead").classList.toggle("movable", !pinned);
+  /* 关键：CSS 的显形规则按这个类关闭（碰整体、碰列表项两条路径都要断），
+     否则锁定后鼠标停在备忘行上仍会变成全不透明 */
+  root.classList.toggle("locked", pinned);
+  if (pinned) root.classList.remove("reveal");
   try { w.setResizable(!pinned); } catch {}
 }
 $("#sPin").onclick = () => { settings.stick.pinned = !settings.stick.pinned; applyPin(); persistSettings(true); };

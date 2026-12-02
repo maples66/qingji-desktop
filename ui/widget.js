@@ -342,8 +342,8 @@
     if (min < 1) return "刚刚";
     if (min < 60) return `${min} 分钟前`;
     const hour = Math.floor(min / 60);
+    /* 同一天按小时；跨天一律用日历语义，避免「昨天」和「N 小时前」互相打架 */
     if (daysAgo <= 0) return `${hour} 小时前`;
-    if (hour < 24) return `${hour} 小时前`;
     if (daysAgo === 1) return "昨天";
     if (daysAgo === 2) return "前天";
     if (daysAgo < 7) return `${daysAgo} 天前`;
