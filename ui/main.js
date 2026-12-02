@@ -1049,52 +1049,52 @@ function setTabHtml() {
   return `
   <p class="set-note" style="margin-bottom:10px">本页所有设置<b>即时生效</b>，无需保存；改动会立即写入本机配置文件。</p>
   <div class="set-row"><span>主题</span>
-    <select id="setTheme"><option value="auto" ${settings.theme === "auto" ? "selected" : ""}>跟随系统</option>
+    <div class="set-ctrl"><select id="setTheme"><option value="auto" ${settings.theme === "auto" ? "selected" : ""}>跟随系统</option>
       <option value="light" ${settings.theme === "light" ? "selected" : ""}>浅色</option>
-      <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>深色</option></select></div>
+      <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>深色</option></select></div></div>
   <div class="set-row"><span>界面缩放</span>
-    <span class="zoom-step"><button id="zoomMinus" type="button" aria-label="缩小">−</button><b class="mono" id="setZoomV"></b><button id="zoomPlus" type="button" aria-label="放大">＋</button></span></div>
+    <div class="set-ctrl"><span class="zoom-step"><button id="zoomMinus" type="button" aria-label="缩小">−</button><b class="mono" id="setZoomV"></b><button id="zoomPlus" type="button" aria-label="放大">＋</button></span></div></div>
   <div class="set-row"><span>恢复默认布局<span class="set-q" data-tip="${esc(TIP_RESET)}" tabindex="0" aria-label="默认布局说明">?</span></span>
-    <button class="btn-mini" id="btnResetLayout">恢复默认</button></div>
+    <div class="set-ctrl"><button class="btn-mini" id="btnResetLayout">恢复默认</button></div></div>
   <div class="set-row"><span>侧栏宽度<span class="set-q" data-tip="${esc(TIP_SIDEW)}" tabindex="0" aria-label="侧栏宽度说明">?</span></span>
-    <span class="set-range"><input id="setSideW" type="number" min="190" max="260" step="2" placeholder="自动" style="${numStyle}" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div>
+    <div class="set-ctrl"><span class="set-range"><input id="setSideW" type="number" min="190" max="260" step="2" placeholder="自动" style="${numStyle}" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div></div>
   <div class="set-row"><span>列表宽度<span class="set-q" data-tip="${esc(TIP_LISTW)}" tabindex="0" aria-label="列表宽度说明">?</span></span>
-    <span class="set-range"><input id="setListW" type="number" min="230" max="360" step="2" placeholder="自动" style="${numStyle}" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div>
+    <div class="set-ctrl"><span class="set-range"><input id="setListW" type="number" min="230" max="360" step="2" placeholder="自动" style="${numStyle}" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div></div>
   <div class="set-row"><span>主界面「关闭」按钮的行为</span>
-    <select id="setClose"><option value="tray" ${settings.closeToTray ? "selected" : ""}>关闭到托盘</option>
-      <option value="quit" ${!settings.closeToTray ? "selected" : ""}>直接退出程序</option></select></div>
+    <div class="set-ctrl"><select id="setClose"><option value="tray" ${settings.closeToTray ? "selected" : ""}>关闭到托盘</option>
+      <option value="quit" ${!settings.closeToTray ? "selected" : ""}>直接退出程序</option></select></div></div>
   <div class="set-row"><span>开机自动启动</span>
-    <span class="set-value" id="valAuto">—</span>
-    <label class="switch"><input type="checkbox" id="setAuto"><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valAuto">—</span>
+    <label class="switch"><input type="checkbox" id="setAuto"><i></i></label></div></div>
   <div class="set-row"><span>新建备忘默认频次</span>
-    <select id="setFreq">${FREQ_OPTS.map(([v, l]) => `<option value="${v}" ${settings.freqDefault === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="set-ctrl"><select id="setFreq">${FREQ_OPTS.map(([v, l]) => `<option value="${v}" ${settings.freqDefault === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
   <div class="set-row"><span>默认提醒方式</span>
-    <select id="setNotify">${QW.NOTIFY_MODES.map(([v, l]) => `<option value="${v}" ${(settings.defaultNotify || "msg") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="set-ctrl"><select id="setNotify">${QW.NOTIFY_MODES.map(([v, l]) => `<option value="${v}" ${(settings.defaultNotify || "msg") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
   <div class="set-row"><span>侧栏默认收起</span>
-    <span class="set-value" id="valSide">—</span>
-    <label class="switch"><input type="checkbox" id="setSide" ${settings.sidebarCollapsed ? "checked" : ""}><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valSide">—</span>
+    <label class="switch"><input type="checkbox" id="setSide" ${settings.sidebarCollapsed ? "checked" : ""}><i></i></label></div></div>
   <div class="set-row"><span>显示班次倒计时</span>
-    <span class="set-value" id="valClock">—</span>
-    <label class="switch"><input type="checkbox" id="setClock" ${settings.workClock && settings.workClock.enabled ? "checked" : ""}><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valClock">—</span>
+    <label class="switch"><input type="checkbox" id="setClock" ${settings.workClock && settings.workClock.enabled ? "checked" : ""}><i></i></label></div></div>
   <div class="set-row"><span>列表显示方式<span class="set-q" data-tip="${esc(TIP_DENSITY)}" tabindex="0" aria-label="显示方式说明">?</span></span>
-    <select id="setDensity"><option value="standard" ${(settings.listDensity || "standard") === "standard" ? "selected" : ""}>标准</option>
-      <option value="compact" ${settings.listDensity === "compact" ? "selected" : ""}>紧凑</option></select></div>`;
+    <div class="set-ctrl"><select id="setDensity"><option value="standard" ${(settings.listDensity || "standard") === "standard" ? "selected" : ""}>标准</option>
+      <option value="compact" ${settings.listDensity === "compact" ? "selected" : ""}>紧凑</option></select></div></div>`;
   }
   if (setTab === "float") return `
   <div class="set-row"><span>允许使用悬浮窗</span>
-    <span class="set-value" id="valDock">—</span>
-    <label class="switch"><input type="checkbox" id="setDock" ${settings.dockEnabled ? "checked" : ""}><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valDock">—</span>
+    <label class="switch"><input type="checkbox" id="setDock" ${settings.dockEnabled ? "checked" : ""}><i></i></label></div></div>
   <div class="set-row"><span>仅在桌面时显示悬浮窗<span class="set-q" data-tip="打开其他窗口时自动隐藏，回到桌面自动恢复" tabindex="0" aria-label="悬浮窗显示说明">?</span></span>
-    <span class="set-value" id="valOnlyDesk">—</span>
-    <label class="switch"><input type="checkbox" id="setOnlyDesk" ${settings.floatOnlyDesktop ? "checked" : ""}><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valOnlyDesk">—</span>
+    <label class="switch"><input type="checkbox" id="setOnlyDesk" ${settings.floatOnlyDesktop ? "checked" : ""}><i></i></label></div></div>
   <div class="set-row"><span>悬浮窗所在屏幕<span class="set-q" data-tip="多显示器时，悬浮窗可跟随鼠标所在屏幕或固定在主屏；支持负坐标副屏与混合 DPI" tabindex="0" aria-label="屏幕选择说明">?</span></span>
-    <select id="setPanelMonitor"><option value="cursor" ${(settings.panelMonitor || "cursor") === "cursor" ? "selected" : ""}>跟随鼠标所在屏幕</option>
-      <option value="primary" ${settings.panelMonitor === "primary" ? "selected" : ""}>固定在主屏</option></select></div>
+    <div class="set-ctrl"><select id="setPanelMonitor"><option value="cursor" ${(settings.panelMonitor || "cursor") === "cursor" ? "selected" : ""}>跟随鼠标所在屏幕</option>
+      <option value="primary" ${settings.panelMonitor === "primary" ? "selected" : ""}>固定在主屏</option></select></div></div>
   <div class="set-row"><span>钉屏便签显示方式<span class="set-q" data-tip="「仅桌面显示」：切到其它应用时自动隐藏，回到桌面恢复；「始终显示」：一直留在桌面上并置顶" tabindex="0" aria-label="钉屏显示说明">?</span></span>
-    <select id="setStickDisplay"><option value="desktop" ${(settings.stick.displayMode || "desktop") === "desktop" ? "selected" : ""}>仅桌面显示</option>
-      <option value="always" ${settings.stick.displayMode === "always" ? "selected" : ""}>始终显示</option></select></div>
+    <div class="set-ctrl"><select id="setStickDisplay"><option value="desktop" ${(settings.stick.displayMode || "desktop") === "desktop" ? "selected" : ""}>仅桌面显示</option>
+      <option value="always" ${settings.stick.displayMode === "always" ? "selected" : ""}>始终显示</option></select></div></div>
   <div class="set-row"><span>找不到钉屏便签？<span class="set-q" data-tip="随时点右下角托盘图标 → 「显示钉屏便签」即可恢复；也可以在这里直接唤出" tabindex="0" aria-label="钉屏找回说明">?</span></span>
-    <button class="btn-mini" id="btnShowStick">立即显示</button></div>`;
+    <div class="set-ctrl"><button class="btn-mini" id="btnShowStick">立即显示</button></div></div>`;
   if (setTab === "data") return `
   <div class="set-sec">数据文件</div>
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
@@ -1110,15 +1110,15 @@ function setTabHtml() {
   const whenTip = "已启用云存储后，轻记会在打开软件时取回较新的内容、在关闭软件时把本次改动传上云端；两端在同一时段都改过数据时按记录逐条合并，不会互相覆盖。";
   return `
   <div class="set-row"><span>启用云存储<small>用你的 QQ 邮箱当云盘，数据只存在你的邮箱里</small></span>
-    <span class="set-value" id="valCloud">—</span>
-    <label class="switch"><input type="checkbox" id="setCloudOn" ${cloudOn ? "checked" : ""}><i></i></label></div>
+    <div class="set-ctrl"><span class="set-value" id="valCloud">—</span>
+    <label class="switch"><input type="checkbox" id="setCloudOn" ${cloudOn ? "checked" : ""}><i></i></label></div></div>
   <div id="cloudFields" ${cloudOn ? "" : "hidden"}>
   <div class="set-row"><span>QQ 邮箱地址<small>目前仅支持QQ邮箱</small></span>
-    <input id="cloudEmail" type="email" placeholder="" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.email || "")}"></div>
+    <div class="set-ctrl"><input id="cloudEmail" class="cloud-in" type="email" placeholder="" value="${esc(cloudCfg.email || "")}"></div></div>
   <div class="set-row"><span>授权码<span class="cloud-q" data-tip="${esc(secretTip)}" tabindex="0" aria-label="授权码获取说明">?</span><small>16 位字母${cloudCfg.hasSecret ? "；已保存" : ""}</small></span>
-    <input id="cloudSecret" type="password" placeholder="" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)"></div>
+    <div class="set-ctrl"><input id="cloudSecret" class="cloud-in" type="password" placeholder=""></div></div>
   <div class="set-row"><span>云端文件夹<span class="cloud-q" data-tip="邮箱里专门存放同步封包的文件夹，不存在时首次同步会自动创建" tabindex="0" aria-label="云端文件夹说明">?</span></span>
-    <input id="cloudFolder" placeholder="${esc(cloudCfg.folder || "轻记云存储")}" style="width:200px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)" value="${esc(cloudCfg.folder || "")}"></div>
+    <div class="set-ctrl"><input id="cloudFolder" class="cloud-in" placeholder="${esc(cloudCfg.folder || "轻记云存储")}" value="${esc(cloudCfg.folder || "")}"></div></div>
   <div class="set-row"><span>自动同步<span class="cloud-q" data-tip="${esc(whenTip)}" tabindex="0" aria-label="自动同步说明">?</span><small>打开软件时 + 关闭软件时</small></span></div>
   <div class="set-actions">
     <button class="btn-mini" id="btnCloudTest">测试连接</button>
@@ -1135,10 +1135,8 @@ function setTabHtml() {
   }
   return `
   <div class="set-about">
-    <p><b>轻记 QingJi</b> · 低占用 Windows 桌面备忘录 · v<span class="mono" id="verNow">—</span></p>
-    <p>快捷键：Ctrl+N 新建 · Ctrl+F 搜索 · Ctrl+B 收起侧栏 · Ctrl+Q 设置</p>
-    <p>钉屏与悬浮窗互斥，启用任一自动收起主界面；钉屏默认贴桌面、触碰显形。</p>
-    <p>数据保存在本机 <b class="mono">%APPDATA%\\com.qingji.desktop\\qingji.json</b>。</p>
+    <p class="about-name">轻记 QingJi<span class="about-ver mono">v<span id="verNow">—</span></span></p>
+    <p class="about-tag">低占用、随手记的 Windows 桌面备忘录：备忘 · 待办 · 悬浮窗 · 钉屏便签 · 定时提醒 · 邮箱云同步。</p>
 
     <div class="upd-card">
       <div class="upd-head">
@@ -1158,7 +1156,7 @@ function setTabHtml() {
     </div>
 
     <div class="set-row" style="margin-top:10px"><span>启动时自动检查更新<span class="set-q" data-tip="每次打开软件后台静默比对 GitHub 上的最新版本，发现新版本才提示一次；关闭后只在手动「检测更新」时检查" tabindex="0" aria-label="自动检查更新说明">?</span></span>
-      <label class="switch"><input type="checkbox" id="setAutoUpdate" ${(settings.autoUpdateCheck !== false) ? "checked" : ""}><i></i></label></div>
+      <div class="set-ctrl"><label class="switch"><input type="checkbox" id="setAutoUpdate" ${(settings.autoUpdateCheck !== false) ? "checked" : ""}><i></i></label></div></div>
   </div>`;
 }
 /* ── 在线更新（GitHub Releases）── */

@@ -5,9 +5,12 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(not(windows))]
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(windows))]
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 
 mod update;
@@ -55,8 +58,19 @@ fn set_stick_on_top_cmd(app: AppHandle, on_top: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+/// 用户数据目录（备忘/配置/去重/日志/云快照统一放这里）。
+/// - 安装版：沿用系统目录 %APPDATA%\com.qingji.desktop（多用户各一份，升级保留）。
+/// - 便携版（绿色版）：数据随程序走，放在 exe 同级目录下的 `data` 文件夹——
+///   首次运行没有就创建、有就直接读取，「删掉解压的文件夹 = 卸载且清空数据」，
+///   不再把数据与软件分离。
+pub(crate) fn app_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = if update::portable_mode() {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let base = exe.parent().ok_or_else(|| "无法定位程序所在目录".to_string())?;
+        base.join("data")
+    } else {
+        app.path().app_data_dir().map_err(|e| e.to_string())?
+    };
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -1598,6 +1612,60 @@ fn set_pending_note(v: Option<String>) {
 #[cfg(not(windows))]
 fn set_pending_note(_v: Option<String>) {}
 
+/// Windows 常驻托盘：使用固定 GUID 作为跨进程稳定身份。
+/// 强制结束进程不会执行 Drop，但下次启动可先按 GUID 删除上次残留，避免僵尸图标累积。
+#[cfg(windows)]
+mod stable_tray {
+    use muda::{Menu as MudaMenu, MenuItem as MudaMenuItem, PredefinedMenuItem as MudaPredefined};
+    use tray_icon::{Icon as TrayIconImage, TrayIcon, TrayIconAttributes};
+    use windows_sys::{
+        core::GUID,
+        Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW, NIF_GUID, NIM_DELETE},
+    };
+
+    pub const ID: &str = "qingji-tray";
+    // 仅用于本应用托盘图标；变更此值会失去对旧版本残留的清理能力。
+    const TRAY_GUID: u128 = 0x8f6a2e1c_9b4d_4f37_a1e2_7c5d6b8a9f01;
+
+    /// tray-icon 内部使用 Rc，不能直接作为 Tauri 托管状态。
+    /// 该包装只在主线程创建、访问和销毁，不跨线程共享，因此 Send/Sync 是安全的。
+    pub struct ResidentTray { _tray: TrayIcon }
+    unsafe impl Send for ResidentTray {}
+    unsafe impl Sync for ResidentTray {}
+
+    /// 删除同一 GUID 的旧托盘条目；即使旧 owner HWND 已随进程结束而失效也有效。
+    pub fn purge_stale() {
+        let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+        data.uFlags = NIF_GUID;
+        data.guidItem = GUID::from_u128(TRAY_GUID);
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &data as *const NOTIFYICONDATAW);
+        }
+    }
+
+    pub fn build() -> Result<ResidentTray, Box<dyn std::error::Error>> {
+        let show = MudaMenuItem::with_id("show", "显示主界面", true, None);
+        let dock = MudaMenuItem::with_id("dock", "显示悬浮窗", true, None);
+        let stick = MudaMenuItem::with_id("stick", "显示钉屏便签", true, None);
+        let quit = MudaMenuItem::with_id("quit", "退出 轻记", true, None);
+        let sep = MudaPredefined::separator();
+        let menu = MudaMenu::with_items(&[&show, &dock, &stick, &sep, &quit])?;
+
+        let image = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+        let icon = TrayIconImage::from_rgba(image.rgba().to_vec(), image.width(), image.height())?;
+        let attrs = TrayIconAttributes {
+            menu: Some(Box::new(menu)),
+            icon: Some(icon),
+            tooltip: Some("轻记 · 桌面备忘录".to_string()),
+            menu_on_left_click: false,
+            guid: Some(TRAY_GUID),
+            ..Default::default()
+        };
+        Ok(ResidentTray { _tray: TrayIcon::with_id(ID, attrs)? })
+    }
+}
+
 fn main() {
     // 单例：已有实例在运行 → 唤起它并退出本次启动
     if !claim_single_instance() {
@@ -1618,43 +1686,57 @@ fn main() {
             cloud_config, cloud_config_save, cloud_test, cloud_sync, cloud_status,
             list_backups, restore_backup, win_visible
         ])
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => { let _ = show_main(app.clone()); }
+            "dock" => { apply_mode_inner(app, "dock"); }
+            "stick" => { apply_mode_inner(app, "stick"); }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|app, event| {
+            #[cfg(windows)]
+            let ours = event.id().as_ref() == stable_tray::ID;
+            #[cfg(not(windows))]
+            let ours = true;
+            if ours {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    toggle_main(app);
+                }
+            }
+        })
         .setup(|app| {
-            let handle = app.handle().clone();
-
-            // 系统托盘：常驻、低占用
-            let show_item = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
-            let dock_item = MenuItemBuilder::with_id("dock", "显示悬浮窗").build(app)?;
-            let stick_item = MenuItemBuilder::with_id("stick", "显示钉屏便签").build(app)?;
-            let quit_item = MenuItemBuilder::with_id("quit", "退出 轻记").build(app)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let menu = MenuBuilder::new(app)
-                .items(&[&show_item, &dock_item, &stick_item, &sep, &quit_item])
-                .build()?;
-            let tray_img = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
-                .ok()
-                .or_else(|| app.default_window_icon().cloned());
-            let _tray = TrayIconBuilder::with_id("qingji-tray")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .tooltip("轻记 · 桌面备忘录")
-                .icon(match tray_img { Some(i) => i, None => app.default_window_icon().cloned().unwrap() })
-                .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "show" => { let _ = show_main(app.clone()); }
-                    "dock" => { apply_mode_inner(app, "dock"); }
-                    "stick" => { apply_mode_inner(app, "stick"); }
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event({
-                    let h = handle.clone();
-                    move |tray, event| {
-                        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                            toggle_main(tray.app_handle());
-                        }
-                        let _ = &h;
-                    }
-                })
-                .build(app)?;
+            // 系统托盘：常驻、低占用。Windows 使用固定 GUID，防止强制结束后累积僵尸图标。
+            #[cfg(windows)]
+            {
+                stable_tray::purge_stale();
+                let tray = stable_tray::build()?;
+                app.manage(tray);
+            }
+            #[cfg(not(windows))]
+            {
+                let show_item = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
+                let dock_item = MenuItemBuilder::with_id("dock", "显示悬浮窗").build(app)?;
+                let stick_item = MenuItemBuilder::with_id("stick", "显示钉屏便签").build(app)?;
+                let quit_item = MenuItemBuilder::with_id("quit", "退出 轻记").build(app)?;
+                let sep = PredefinedMenuItem::separator(app)?;
+                let menu = MenuBuilder::new(app)
+                    .items(&[&show_item, &dock_item, &stick_item, &sep, &quit_item])
+                    .build()?;
+                let tray_img = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+                    .ok()
+                    .or_else(|| app.default_window_icon().cloned());
+                let _tray = TrayIconBuilder::with_id("qingji-tray")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .tooltip("轻记 · 桌面备忘录")
+                    .icon(match tray_img { Some(i) => i, None => app.default_window_icon().cloned().unwrap() })
+                    .build(app)?;
+            }
 
             // 主窗口首次显示 + 启动桌面感知线程
             // 上次若处于悬浮窗/钉屏模式，则开机不弹主界面，直接由浮窗承接。

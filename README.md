@@ -1,7 +1,7 @@
 # 轻记 QingJi
 
 低占用 Windows 桌面备忘录。Tauri v2（Rust 后端 + 纯静态 HTML/CSS/JS 前端，无打包器）。
-当前版本：**v1.3.2（本地测试版）**，标识 `com.qingji.desktop`。
+当前版本：**v1.4.0**，标识 `com.qingji.desktop`。
 
 ## 目录结构（已整理，无重复目录）
 ```
@@ -88,8 +88,9 @@ csc 编译安装向导 → `/selftest` + `/dryrun` 自检 → 打 zip → `git c
 - 删除一律走回收站（可恢复），不要硬删。
 
 ## 数据位置
-- 备忘数据：`%APPDATA%\com.qingji.desktop\qingji.json`
-- 用户配置：`%APPDATA%\com.qingji.desktop\qingji.config.json`
+- 安装版：`%APPDATA%\com.qingji.desktop\qingji.json` 与 `qingji.config.json`（升级/覆盖安装保留）。
+- 便携版（绿色版，v1.4.0 起）：数据随程序走，位于 exe 同级的 `data\` 目录（首次运行自动创建，
+  有则读取）；删掉整个解压目录即彻底卸载并清空数据。判定依据 exe 是否在 `%LOCALAPPDATA%\Programs\轻记`。
 - 单实例：命名互斥量 `Local\QingJi.SingleInstance`（重复启动只会唤起已有窗口）
 
 ## 校验方式（无 GUI 环境）

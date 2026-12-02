@@ -1,6 +1,6 @@
 [package]
 name = "qingji"
-version = "1.3.2"
+version = "1.4.0"
 description = "轻记 - 低占用 Windows 桌面备忘录"
 edition = "2021"
 
@@ -24,6 +24,10 @@ sha2 = "0.10"
 native-tls = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# Windows 托盘使用稳定 GUID，避免强制结束进程后 Explorer 残留僵尸图标。
+# Tauri 2.12 的 TrayIconBuilder 未暴露 GUID，因此直接使用其底层 crate。
+tray-icon = { version = "0.25.1", default-features = false }
+muda = { version = "0.20", default-features = false, features = ["common-controls-v6"] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

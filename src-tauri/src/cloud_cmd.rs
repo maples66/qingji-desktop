@@ -12,15 +12,11 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join("qingji.config.json"))
+    Ok(crate::app_dir(app)?.join("qingji.config.json"))
 }
 
 fn data_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir.join("qingji.json"))
+    Ok(crate::app_dir(app)?.join("qingji.json"))
 }
 
 /// 从配置文件里读出 cloud 配置段
@@ -109,7 +105,7 @@ fn write_local_notes(app: &AppHandle, notes: &Value) -> Result<(), String> {
 
 /// 上次同步的共同快照（三方合并的 base）。Rust 独占读写，前端不会碰到。
 fn base_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("qingji-cloud-base.json"))
+    Ok(crate::app_dir(app)?.join("qingji-cloud-base.json"))
 }
 
 fn read_base(app: &AppHandle) -> Option<Value> {

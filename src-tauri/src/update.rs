@@ -39,7 +39,7 @@ fn newer(latest: &str, current: &str) -> bool {
 }
 
 /// 当前是否「便携版」运行：exe 不在 %LOCALAPPDATA%\Programs\轻记 下
-fn portable_mode() -> bool {
+pub(crate) fn portable_mode() -> bool {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(_) => return true,

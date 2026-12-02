@@ -343,7 +343,11 @@ body.resizing *{cursor:col-resize !important}
 .settings-nav button.on{background:var(--bg-paper);color:var(--accent);font-weight:600}
 .settings-body{flex:1;min-width:0;min-height:0;overflow:auto;padding:22px 24px}
 .set-row{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 2px;font-size:14px;border-bottom:1px solid transparent}
-.set-row>span:first-child{flex:1}
+.set-row>span:first-child{flex:1;min-width:0}
+/* 右侧统一控件列：固定宽度 + 右对齐，让长短不一的下拉/输入/开关都对齐到同一条边界 */
+.set-ctrl{flex:none;width:212px;display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-ctrl>select{width:100%;max-width:none}
+.set-ctrl>input.cloud-in{width:100%;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-app);color:var(--ink)}
 .set-row small{display:block;font-size:12px;color:var(--ink-2);margin-top:3px;font-weight:400;line-height:1.5}
 .set-row select{font-size:13px;color:var(--ink);background:var(--bg-app);border:1px solid var(--line);border-radius:var(--radius-sm);padding:6px 9px;max-width:190px;min-height:32px}
 .set-range{display:flex;align-items:center;gap:8px}
@@ -366,6 +370,9 @@ body.resizing *{cursor:col-resize !important}
 .set-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .set-about{font-size:13px;color:var(--ink-2);line-height:1.9}
 .set-about b{color:var(--ink)}
+.about-name{display:flex;align-items:baseline;gap:10px;font-size:16px;font-weight:600;color:var(--ink);margin-bottom:2px}
+.about-ver{font-size:13px;font-weight:400;color:var(--ink-3)}
+.about-tag{margin:0 0 4px;font-size:13px;color:var(--ink-2);line-height:1.7}
 .set-danger{color:var(--danger)}
 
 /* ���� ���߸��¿�Ƭ��������ֽ����һ�£�������ť��ǿ��ɫ������ */
