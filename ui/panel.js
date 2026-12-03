@@ -74,10 +74,10 @@ function persistData(immediate) {
 function persistSettings() { Bridge.configSave(Object.assign({ version: 2 }, settings)); }
 const persist = persistData;
 function applyTheme() {
-  const t = settings.theme;
-  if (t === "light" || t === "dark") setTheme(t);
-  else if (matchMedia("(prefers-color-scheme: dark)").matches) setTheme("dark");
-  else setTheme("light");
+const t = settings.theme;
+/* 已知主题直接生效；auto / 未知值回退跟随系统 */
+if (window.QD.THEMES.some(x => x.id === t)) setTheme(t);
+else setTheme(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 }
 async function reload() {
   try {
@@ -111,9 +111,10 @@ function itemHtml(n) {
   const done = QW.effectiveDone(n);
   /* 置顶：与主界面一致的红色描边标签 */
   const pinTag = n.pinned ? '<span class="pl-pin">置顶</span>' : "";
+  const unt = !!n.untitled;
   return `<li class="pitem ${done ? "is-done" : ""}" data-open="${n.id}" style="--nc:${n.color || "var(--blue)"}">
     <button class="done-box ${done ? "checked" : ""}" data-done="${n.id}"><i class="ic ${done ? "ic-checkbox-checked" : "ic-checkbox"}"></i></button>
-    <div class="pi-main"><div class="pi-t">${pinTag}<span class="pi-tt">${esc(n.title) || "（无标题）"}</span>${QW.isRepeating(n.freq) ? '<i class="ic ic-nav-repeat"></i>' : ""}${QW.timerControls(n)}</div></div></li>`;
+    <div class="pi-main"><div class="pi-t">${pinTag}<span class="pi-tt${unt ? " pi-unt" : ""}">${ unt ? (esc(QW.summaryOf(n)) || "（无内容）") : (esc(n.title) || "（无标题）") }</span>${QW.isRepeating(n.freq) ? '<i class="ic ic-nav-repeat"></i>' : ""}${QW.timerControls(n)}</div></div></li>`;
 }
 function render() {
   const arr = QW.undone(notes);
@@ -138,6 +139,7 @@ function render() {
 function toggleDone(id) {
   const n = notes.find(x => x.id === id); if (!n) return;
   n.done = !QW.effectiveDone(n); n.doneAt = n.done ? Date.now() : null;
+  QW.applyDoneToText(n);
   QW.touchNote(n);
   persist(true); render();
 }

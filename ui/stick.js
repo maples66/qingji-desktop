@@ -169,7 +169,8 @@ function applyTop() {
 }
 function setTheme(th) { document.documentElement.dataset.theme = th; }
 function resolveTheme(mode) {
-  if (mode === "light" || mode === "dark") return mode;
+  /* 已知主题直接生效；auto / 未知值回退跟随系统 */
+  if (window.QD.THEMES.some(x => x.id === mode)) return mode;
   return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 function render() {
@@ -180,6 +181,7 @@ function render() {
 function toggleDone(id) {
   const n = notes.find(x => x.id === id); if (!n) return;
   n.done = !QW.effectiveDone(n); n.doneAt = n.done ? Date.now() : null;
+  QW.applyDoneToText(n);
   QW.touchNote(n);
   persist(true); render();
 }

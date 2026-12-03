@@ -5,12 +5,9 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
-#[cfg(not(windows))]
-use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, UserAttentionType, WebviewWindow};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
-#[cfg(not(windows))]
 use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
 
 mod update;
@@ -125,22 +122,48 @@ fn merge_notes(
                    或两边只是保存时间先后）不应弹提示 */
                 let content_changed = old["title"] != n["title"]
                     || old["text"] != n["text"]
+                    || old["images"] != n["images"]
+                    || old["tasks"] != n["tasks"]
                     || old["done"] != n["done"]
                     || old["deleted"] != n["deleted"]
                     || old["pinned"] != n["pinned"]
-                    || old["fav"] != n["fav"];
+                    || old["fav"] != n["fav"]
+                    || old["purged"] != n["purged"];
                 /* 磁盘版本不早于本地 → 采用磁盘版本 */
                 if content_changed && (new_rev, new_up) <= (old_rev, old_up) {
                     if old_rev > new_rev {
                         conflicts.push(old["title"].as_str().unwrap_or("（无标题）").to_string());
                     }
-                    resolved.push(old.clone());
-                    *n = old.clone();
+                    /* 图片并入：磁盘旧版本胜出时，把本地多出来的图片按 id 并回，
+                       防止「刚插入的图片被冲突合并吞掉」（图片是只增的附加数据） */
+                    let mut kept = old.clone();
+                    if let (Some(k_obj), Some(i_obj)) = (kept.as_object_mut(), n.as_object()) {
+                        if let (Some(ka), Some(ia)) = (k_obj.get_mut("images").and_then(|v| v.as_array_mut()), i_obj.get("images").and_then(|v| v.as_array())) {
+                            for im in ia {
+                                let id = im["id"].as_str().unwrap_or("");
+                                if !id.is_empty() && !ka.iter().any(|x| x["id"].as_str() == Some(id)) {
+                                    ka.push(im.clone());
+                                }
+                            }
+                        }
+                    }
+                    resolved.push(kept.clone());
+                    *n = kept;
                 } else if !content_changed && old_rev > new_rev {
                     /* 内容相同、只是本窗口版本号落后：静默对齐版本号，避免 rev 被写回旧值 */
                     resolved.push(old.clone());
                     *n = old.clone();
                 }
+            }
+        }
+        /* 磁盘上本窗口没有的条目（其它窗口新建的备忘）必须保留：
+           写入是整文件覆盖，否则旧快照保存会把新建备忘整条删掉。
+           已清空回收站（purged）的条目除外——那是有意的永久删除。 */
+        for d in &dnotes {
+            let id = d["id"].as_str().unwrap_or("");
+            if id.is_empty() || d["purged"] == true { continue; }
+            if !mv.iter().any(|n| n["id"].as_str() == Some(id)) {
+                mv.push(d.clone());
             }
         }
     }
@@ -154,10 +177,9 @@ fn merge_notes(
 #[tauri::command]
 fn data_save(app: AppHandle, window: WebviewWindow, payload: String, force: Option<bool>) -> Result<String, String> {
     let path = store_path(&app)?;
+    let disk_raw = fs::read_to_string(&path).unwrap_or_default();
     let mut incoming: serde_json::Value = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
-    let disk: Option<serde_json::Value> = fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok());
+    let disk: Option<serde_json::Value> = serde_json::from_str(&disk_raw).ok();
     let mut conflicts: Vec<String> = Vec::new();
     let mut resolved: Vec<serde_json::Value> = Vec::new();
     if !force.unwrap_or(false) {
@@ -168,7 +190,12 @@ fn data_save(app: AppHandle, window: WebviewWindow, payload: String, force: Opti
         }
     }
     let out = serde_json::to_string(&incoming).map_err(|e| e.to_string())?;
+    // 内容无变化：不写盘、不标脏、不广播（修复「没改东西也提示已保存 / 关闭时延迟同步」）
+    if out == disk_raw {
+        return Ok(serde_json::json!({ "ok": true, "conflicts": conflicts, "resolved": resolved }).to_string());
+    }
     fs::write(&path, out.clone()).map_err(|e| e.to_string())?;
+    cloud_cmd::mark_dirty(); // 备忘确有改动：标记待同步（退出/30min 后台同步据此决定是否上云）
     for w in app.webview_windows().values() {
         if w.label() != window.label() {
             let _ = w.emit("data-changed", &out);
@@ -224,6 +251,34 @@ mod merge_tests {
     }
 
     #[test]
+    fn 磁盘独有的条目在整文件覆盖时被保留() {
+        /* 旧快照窗口（例如悬浮窗启动较早）保存时不包含其它窗口新建的备忘：
+           不应把那条备忘从磁盘上删掉 */
+        let mut incoming = serde_json::json!({ "notes": [note("a", 1, "A", 100)] });
+        let disk = serde_json::json!({ "notes": [
+            note("a", 1, "A", 100),
+            serde_json::json!({ "id": "new", "rev": 2, "title": "新备忘", "text": "带图片", "updated": 200,
+                "images": [{ "id": "im1", "mode": "embed", "src": "data:image/png;base64,xxx" }] })
+        ] });
+        let (c, r) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty() && r.is_empty());
+        let ids: Vec<&str> = incoming["notes"].as_array().unwrap().iter().filter_map(|x| x["id"].as_str()).collect();
+        assert!(ids.contains(&"new"), "磁盘独有的新建备忘被丢了");
+    }
+
+    #[test]
+    fn 已清空回收站的条目不会被旧快照复活() {
+        let mut incoming = serde_json::json!({ "notes": [note("a", 1, "A", 100)] });
+        let disk = serde_json::json!({ "notes": [
+            note("a", 1, "A", 100),
+            serde_json::json!({ "id": "dead", "rev": 3, "title": "已清空", "text": "", "updated": 300, "deleted": true, "purged": true })
+        ] });
+        let _ = merge_notes(&mut incoming, &disk);
+        let ids: Vec<&str> = incoming["notes"].as_array().unwrap().iter().filter_map(|x| x["id"].as_str()).collect();
+        assert!(!ids.contains(&"dead"), "purged 条目被复活了");
+    }
+
+    #[test]
     fn 版本更高时正常写入() {
         let mut incoming = serde_json::json!({ "notes": [note("a", 9, "本地新内容", 300)] });
         let disk = serde_json::json!({ "notes": [note("a", 5, "对方旧内容", 200)] });
@@ -239,7 +294,10 @@ mod merge_tests {
         let disk = serde_json::json!({ "notes": [note("a", 5, "对方", 20)] });
         let (c, _) = merge_notes(&mut incoming, &disk);
         assert!(c.is_empty());
-        assert_eq!(incoming["notes"].as_array().unwrap().len(), 1);
+        /* 磁盘独有的条目会被保留（防止旧快照整文件覆盖丢数据），新建条目本身不受影响 */
+        assert_eq!(incoming["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(incoming["notes"][0]["id"], "new");
+        assert_eq!(incoming["notes"][0]["text"], "新备忘");
     }
 
     /* 回归：版本号相同、内容时间戳不同（例如外部脚本改过数据文件）时不应报冲突，
@@ -318,6 +376,43 @@ mod merge_tests {
 }
 
 #[cfg(test)]
+
+#[cfg(test)]
+mod image_union_tests {
+    use super::merge_notes;
+
+    fn jn(id: &str, rev: i64, text: &str, updated: i64, imgs: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({ "id": id, "rev": rev, "title": "T", "text": text, "updated": updated, "images": imgs })
+    }
+
+    /* 回归：磁盘旧版本胜出时，本地刚插入的图片不能被吞 */
+    #[test]
+    fn 磁盘胜出时本地新图片被并入() {
+        let mut incoming = serde_json::json!({ "notes": [
+            jn("a", 9, "新文本+图片", 300, serde_json::json!([{ "id": "im1", "mode": "embed", "src": "data:image/png;base64,AAA" }]))
+        ] });
+        let disk = serde_json::json!({ "notes": [
+            jn("a", 10, "旧文本（另一窗口的编辑）", 250, serde_json::json!([]))
+        ] });
+        let (c, _) = merge_notes(&mut incoming, &disk);
+        assert_eq!(c.len(), 1);
+        let n = &incoming["notes"][0];
+        assert_eq!(n["images"].as_array().unwrap().len(), 1);
+        assert_eq!(n["images"][0]["id"], "im1");
+        assert_eq!(n["text"], "旧文本（另一窗口的编辑）");
+    }
+
+    #[test]
+    fn 磁盘本就有图片时不重复并入() {
+        let img = serde_json::json!([{ "id": "im1", "mode": "embed", "src": "data:image/png;base64,AAA" }]);
+        let mut incoming = serde_json::json!({ "notes": [jn("a", 9, "同文本", 300, img.clone())] });
+        let disk = serde_json::json!({ "notes": [jn("a", 10, "同文本", 250, img)] });
+        let (c, _) = merge_notes(&mut incoming, &disk);
+        assert!(c.is_empty());
+        assert_eq!(incoming["notes"][0]["images"].as_array().unwrap().len(), 1);
+    }
+}
+
 mod panel_geometry_tests {
     use super::panel_geometry;
 
@@ -904,24 +999,23 @@ fn check_reminders(app: &AppHandle) -> Result<usize, String> {
         let body: String = if d.text.trim().is_empty() { "到点了".into() } else { d.text.chars().take(120).collect() };
         match d.style.as_str() {
             "popup" => {
-                /* 界面提醒：先把主窗口唤回前台再通知界面弹提醒框；唤不回就退化为系统弹框 */
-                let shown = app
+                /* 消息提示：主窗口在前台聚焦 → 弹应用内提醒卡片；否则（隐藏/最小化/失焦）让任务栏图标
+                   闪烁橙红色边框，类似新消息提醒，且不抢当前应用的焦点 */
+                let focused = app
                     .get_webview_window("main")
-                    .map(|w| {
-                        revive_window(&w);
-                        w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-                    })
+                    .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
                     .unwrap_or(false);
-                if shown {
+                if focused {
                     let _ = app.emit(
                         "reminder-fire",
                         serde_json::json!({ "id": d.id, "title": d.title, "text": d.text, "late": d.late }),
                     );
-                } else {
-                    let _ = notify_balloon(app.clone(), title, body, Some(d.id.clone()));
+                } else if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.request_user_attention(Some(UserAttentionType::Critical));
                 }
             }
             _ => {
+                /* 系统弹框（toast）以及任何兜底：始终走 Windows 通知中心 */
                 let _ = notify_balloon(app.clone(), title, body, Some(d.id.clone()));
             }
         }
@@ -1296,6 +1390,9 @@ fn restore_backup(app: AppHandle, path: String) -> Result<String, String> {
             None => return Err("这个文件里没有备忘数据，无法恢复".into()),
         }
     }
+    if wrote.iter().any(|s| *s == "备忘数据") {
+        cloud_cmd::mark_dirty(); // 恢复了备忘数据：标记待同步
+    }
     Ok(format!("已恢复{}", wrote.join("与")))
 }
 
@@ -1317,6 +1414,38 @@ fn notify_config(app: &AppHandle, payload: &str) {
 fn data_dir(app: AppHandle) -> Result<String, String> {
     let p = store_path(&app)?;
     Ok(p.parent().map(|x| x.display().to_string()).unwrap_or_default())
+}
+
+/// 读取本机图片文件，返回 `data:` URL。
+/// 仅用于「仅保存本机路径」模式下的显示：备忘里存的是绝对路径，渲染时按需读回字节
+/// 转成内联图片（不复制进应用数据，故只在当前这台机器有效）。
+#[tauri::command]
+fn read_image_b64(path: String) -> Result<String, String> {
+    const MAX: u64 = 40 * 1024 * 1024; // 40MB 上限，异常大文件直接拒绝，避免拖垮界面
+    let meta = fs::metadata(&path).map_err(|e| format!("读取失败：{}", e))?;
+    if meta.len() > MAX {
+        return Err("图片过大（超过 40MB）".to_string());
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("读取失败：{}", e))?;
+    let mime = image_mime(&path, &bytes);
+    Ok(format!("data:{};base64,{}", mime, crate::imap::utf7::b64_encode(&bytes)))
+}
+
+/// 依据魔数（优先）与扩展名判断图片 MIME；无法识别时返回 octet-stream，由前端按加载失败处理。
+fn image_mime(path: &str, bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) { return "image/png"; }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) { return "image/jpeg"; }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { return "image/gif"; }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { return "image/webp"; }
+    if bytes.starts_with(b"BM") { return "image/bmp"; }
+    match std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    }
 }
 
 /// 把数据文件与配置文件各复制一份带时间戳的备份到指定目录，返回备份目录
@@ -1612,59 +1741,54 @@ fn set_pending_note(v: Option<String>) {
 #[cfg(not(windows))]
 fn set_pending_note(_v: Option<String>) {}
 
-/// Windows 常驻托盘：使用固定 GUID 作为跨进程稳定身份。
-/// 强制结束进程不会执行 Drop，但下次启动可先按 GUID 删除上次残留，避免僵尸图标累积。
+/// Windows 托盘「僵尸图标」清理。
+/// 背景：被任务管理器强制结束进程时不会执行析构，Explorer 会留下指向已死窗口的托盘图标（需鼠标碰到
+/// 隐藏图标区才消失）。这里用「可靠显示 + 死窗口回收」替代此前脆弱的固定 GUID 方案——GUID 方案会让
+/// NIM_ADD 偶发返回 E_FAIL，导致整个托盘图标不显示。
+/// 做法：每次启动把本进程托盘 owner 窗口句柄记到数据目录；下次启动若该句柄已失效（上个进程没正常退出），
+/// 就按 (hwnd, uID) 把这些僵尸图标 NIM_DELETE 掉。正常退出时图标本就会被析构删除，回收只是无害兜底。
 #[cfg(windows)]
-mod stable_tray {
-    use muda::{Menu as MudaMenu, MenuItem as MudaMenuItem, PredefinedMenuItem as MudaPredefined};
-    use tray_icon::{Icon as TrayIconImage, TrayIcon, TrayIconAttributes};
-    use windows_sys::{
-        core::GUID,
-        Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW, NIF_GUID, NIM_DELETE},
-    };
+fn tray_id_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app_dir(app)?.join("qingji.tray.id"))
+}
 
-    pub const ID: &str = "qingji-tray";
-    // 仅用于本应用托盘图标；变更此值会失去对旧版本残留的清理能力。
-    const TRAY_GUID: u128 = 0x8f6a2e1c_9b4d_4f37_a1e2_7c5d6b8a9f01;
-
-    /// tray-icon 内部使用 Rc，不能直接作为 Tauri 托管状态。
-    /// 该包装只在主线程创建、访问和销毁，不跨线程共享，因此 Send/Sync 是安全的。
-    pub struct ResidentTray { _tray: TrayIcon }
-    unsafe impl Send for ResidentTray {}
-    unsafe impl Sync for ResidentTray {}
-
-    /// 删除同一 GUID 的旧托盘条目；即使旧 owner HWND 已随进程结束而失效也有效。
-    pub fn purge_stale() {
-        let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
-        data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-        data.uFlags = NIF_GUID;
-        data.guidItem = GUID::from_u128(TRAY_GUID);
-        unsafe {
-            let _ = Shell_NotifyIconW(NIM_DELETE, &data as *const NOTIFYICONDATAW);
+#[cfg(windows)]
+fn reap_stale_tray(app: &AppHandle) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NOTIFYICONDATAW, NIM_DELETE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+    let Ok(path) = tray_id_file(app) else { return };
+    let Ok(raw) = fs::read_to_string(&path) else { return };
+    let Ok(hwnd) = raw.trim().parse::<isize>() else { return };
+    if hwnd == 0 {
+        return;
+    }
+    // 仅当 owner 窗口确实已死才回收，避免误删仍存活窗口（含 HWND 值被复用）的图标
+    if unsafe { IsWindow(hwnd as HWND) } == 0 {
+        for uid in 1..=8u32 {
+            let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+            d.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+            d.hWnd = hwnd as HWND;
+            d.uID = uid;
+            unsafe {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &d as *const NOTIFYICONDATAW);
+            }
         }
     }
+}
 
-    pub fn build() -> Result<ResidentTray, Box<dyn std::error::Error>> {
-        let show = MudaMenuItem::with_id("show", "显示主界面", true, None);
-        let dock = MudaMenuItem::with_id("dock", "显示悬浮窗", true, None);
-        let stick = MudaMenuItem::with_id("stick", "显示钉屏便签", true, None);
-        let quit = MudaMenuItem::with_id("quit", "退出 轻记", true, None);
-        let sep = MudaPredefined::separator();
-        let menu = MudaMenu::with_items(&[&show, &dock, &stick, &sep, &quit])?;
-
-        let image = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
-        let icon = TrayIconImage::from_rgba(image.rgba().to_vec(), image.width(), image.height())?;
-        let attrs = TrayIconAttributes {
-            menu: Some(Box::new(menu)),
-            icon: Some(icon),
-            tooltip: Some("轻记 · 桌面备忘录".to_string()),
-            menu_on_left_click: false,
-            guid: Some(TRAY_GUID),
-            ..Default::default()
-        };
-        Ok(ResidentTray { _tray: TrayIcon::with_id(ID, attrs)? })
+#[cfg(windows)]
+fn save_tray_identity(app: &AppHandle, hwnd: isize) {
+    if let Ok(p) = tray_id_file(app) {
+        let _ = fs::write(&p, hwnd.to_string());
     }
 }
+#[cfg(not(windows))]
+fn reap_stale_tray(_app: &AppHandle) {}
+#[cfg(not(windows))]
+fn save_tray_identity(_app: &AppHandle, _hwnd: isize) {}
+
+const TRAY_ID: &str = "qingji-tray";
 
 fn main() {
     // 单例：已有实例在运行 → 唤起它并退出本次启动
@@ -1684,21 +1808,21 @@ fn main() {
             timer_start, timer_end, timer_save_pos,
             app_version, update_check, update_download, update_apply, open_url,
             cloud_config, cloud_config_save, cloud_test, cloud_sync, cloud_status,
-            list_backups, restore_backup, win_visible
+            list_backups, restore_backup, win_visible, read_image_b64
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => { let _ = show_main(app.clone()); }
             "dock" => { apply_mode_inner(app, "dock"); }
             "stick" => { apply_mode_inner(app, "stick"); }
-            "quit" => app.exit(0),
+            /* 托盘退出：交给前端草稿确认（未保存时弹 保存/丢弃），确认后前端调用 quit */
+            "quit" => {
+                if let Some(w) = app.get_webview_window("main") { let _ = w.emit("quit-requested", ""); }
+                else { app.exit(0); }
+            }
             _ => {}
         })
         .on_tray_icon_event(|app, event| {
-            #[cfg(windows)]
-            let ours = event.id().as_ref() == stable_tray::ID;
-            #[cfg(not(windows))]
-            let ours = true;
-            if ours {
+            if event.id().as_ref() == TRAY_ID {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
@@ -1710,33 +1834,31 @@ fn main() {
             }
         })
         .setup(|app| {
-            // 系统托盘：常驻、低占用。Windows 使用固定 GUID，防止强制结束后累积僵尸图标。
+            // 系统托盘：常驻、低占用。先回收上次强杀可能残留的僵尸图标，再用 Tauri 内建托盘（可靠显示）。
+            reap_stale_tray(app.handle());
+            let show_item = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
+            let dock_item = MenuItemBuilder::with_id("dock", "显示悬浮窗").build(app)?;
+            let stick_item = MenuItemBuilder::with_id("stick", "显示钉屏便签").build(app)?;
+            let quit_item = MenuItemBuilder::with_id("quit", "退出 轻记").build(app)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = MenuBuilder::new(app)
+                .items(&[&show_item, &dock_item, &stick_item, &sep, &quit_item])
+                .build()?;
+            let tray_img = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+                .ok()
+                .or_else(|| app.default_window_icon().cloned());
+            let tray = TrayIconBuilder::with_id(TRAY_ID)
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .tooltip("轻记 · 桌面备忘录")
+                .icon(match tray_img { Some(i) => i, None => app.default_window_icon().cloned().unwrap() })
+                .build(app)?;
+            // 记录本进程托盘 owner 窗口句柄，供下次启动回收（Tauri 托盘的底层窗口）
             #[cfg(windows)]
-            {
-                stable_tray::purge_stale();
-                let tray = stable_tray::build()?;
-                app.manage(tray);
+            if let Ok(hwnd) = tray.with_inner_tray_icon(|t| t.window_handle() as isize) {
+                save_tray_identity(app.handle(), hwnd);
             }
-            #[cfg(not(windows))]
-            {
-                let show_item = MenuItemBuilder::with_id("show", "显示主界面").build(app)?;
-                let dock_item = MenuItemBuilder::with_id("dock", "显示悬浮窗").build(app)?;
-                let stick_item = MenuItemBuilder::with_id("stick", "显示钉屏便签").build(app)?;
-                let quit_item = MenuItemBuilder::with_id("quit", "退出 轻记").build(app)?;
-                let sep = PredefinedMenuItem::separator(app)?;
-                let menu = MenuBuilder::new(app)
-                    .items(&[&show_item, &dock_item, &stick_item, &sep, &quit_item])
-                    .build()?;
-                let tray_img = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
-                    .ok()
-                    .or_else(|| app.default_window_icon().cloned());
-                let _tray = TrayIconBuilder::with_id("qingji-tray")
-                    .menu(&menu)
-                    .show_menu_on_left_click(false)
-                    .tooltip("轻记 · 桌面备忘录")
-                    .icon(match tray_img { Some(i) => i, None => app.default_window_icon().cloned().unwrap() })
-                    .build(app)?;
-            }
+            let _tray = tray;
 
             // 主窗口首次显示 + 启动桌面感知线程
             // 上次若处于悬浮窗/钉屏模式，则开机不弹主界面，直接由浮窗承接。
@@ -1755,6 +1877,8 @@ fn main() {
             spawn_reminders(app.handle());
             /* 打开软件时自动同步云存储（若已启用）：不阻塞启动 */
             cloud_cmd::sync_on_start(app.handle());
+            /* 后台每 30 分钟自动上传有改动的数据；退出时仅在有未同步改动时才补同步 */
+            cloud_cmd::spawn_cloud_autosync(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -2794,9 +2794,8 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
 name = "qingji"
-version = "1.4.0"
+version = "1.4.5-p3"
 dependencies = [
- "muda",
  "native-tls",
  "serde",
  "serde_json",
@@ -2805,7 +2804,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-dialog",
- "tray-icon",
  "ureq",
  "windows-sys 0.59.0",
 ]

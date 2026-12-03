@@ -9,7 +9,27 @@ use crate::crypto;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
+
+/* 云同步策略（v1.4.2）：
+ *  - 打开软件期间没有任何修改 → 关闭时不同步（退出无延迟）；
+ *  - 有修改时：后台每 30 分钟自动上传一次；若在两次自动同步之间关闭，则关闭前立即补同步一次。
+ *  CLOUD_DIRTY：自上次成功同步后是否有本地改动；任一成功同步（含手动/启动/退出/后台）都会清零。 */
+static CLOUD_DIRTY: AtomicBool = AtomicBool::new(false);
+/* 串行化所有同步，避免后台 30min 同步与退出/手动同步并发开多个 IMAP 会话 */
+static SYNC_LOCK: Mutex<()> = Mutex::new(());
+
+/// 标记「自上次同步后本地有改动」。由备忘保存 / 恢复触发。
+pub fn mark_dirty() {
+    CLOUD_DIRTY.store(true, Ordering::Relaxed);
+}
+/// 云存储是否已配置可用（开启 + 邮箱 + 授权码）。
+fn cloud_ready(app: &AppHandle) -> bool {
+    let c = read_cloud_cfg(app);
+    c.enabled && !c.email.trim().is_empty() && !c.secret_enc.is_empty()
+}
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(crate::app_dir(app)?.join("qingji.config.json"))
@@ -204,6 +224,19 @@ pub async fn cloud_test(app: AppHandle) -> Result<String, String> {
 /// force: Some("upload") 强制上传本地，Some("download") 强制用云端覆盖本地，
 /// None → 三方合并：两端各自的变化都保留，同一条记录新者胜。
 fn sync_once_blocking(app: &AppHandle, force: Option<String>) -> Result<SyncOutcome, String> {
+    /* 串行化：同一时刻只允许一个同步在跑（后台/启动/退出/手动共用） */
+    let _serial = SYNC_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    /* 退出路径（force="exit"）：拿到锁后再核对一次改动标记——
+       如果保存触发的手动同步刚已完成（标记已清零），这里直接跳过，避免退出时二次连 IMAP 造成延迟 */
+    if force.as_deref() == Some("exit") && !CLOUD_DIRTY.load(Ordering::Relaxed) {
+        return Ok(SyncOutcome {
+            action: "uptodate".into(),
+            message: "无未同步改动，跳过".into(),
+            cloud_updated: 0,
+            local_updated: 0,
+            note_count: 0,
+        });
+    }
     let cfg = read_cloud_cfg(app);
     if cfg.email.trim().is_empty() {
         return Err("请先配置 QQ 邮箱".into());
@@ -348,6 +381,7 @@ fn finish_sync(app: &AppHandle, outcome: &SyncOutcome) -> Result<(), String> {
     cfg.last_sync = now_ms();
     cfg.last_status = outcome.message.clone();
     let _ = write_cloud_cfg(app, &cfg);
+    CLOUD_DIRTY.store(false, Ordering::Relaxed); // 已成功同步，清零改动标记
     Ok(())
 }
 
@@ -391,17 +425,21 @@ pub fn sync_on_start(app: &AppHandle) {
     });
 }
 
-/// 关闭软件时同步：退出前把本次新改动合并上云。带硬超时，网络卡死也不挡住退出。
+/// 关闭软件时同步：仅在「上次同步后确有改动」时才同步，否则立即返回（退出无延迟）。带硬超时。
 pub fn sync_on_exit(app: &AppHandle) {
+    if !CLOUD_DIRTY.load(Ordering::Relaxed) {
+        return; // 本次运行没有改动，直接退出
+    }
     let cfg = read_cloud_cfg(app);
     if !cfg.enabled || cfg.email.trim().is_empty() || cfg.secret_enc.is_empty() {
+        CLOUD_DIRTY.store(false, Ordering::Relaxed);
         return;
     }
     let app2 = app.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let r = (|| -> Result<(), String> {
-            let outcome = sync_once_blocking(&app2, None)?;
+            let outcome = sync_once_blocking(&app2, Some("exit".to_string()))?;
             finish_sync(&app2, &outcome)?;
             Ok(())
         })();
@@ -409,6 +447,26 @@ pub fn sync_on_exit(app: &AppHandle) {
     });
     // 最多等 20 秒；超时直接退出（下次打开软件时会自动补齐）
     let _ = rx.recv_timeout(std::time::Duration::from_secs(20));
+}
+
+/// 后台自动同步：每 5 分钟检查一次；距上次成功同步≥30 分钟且有未同步改动时静默上传。
+pub fn spawn_cloud_autosync(app: &AppHandle) {
+    let app2 = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(5 * 60));
+        if !CLOUD_DIRTY.load(Ordering::Relaxed) || !cloud_ready(&app2) {
+            continue;
+        }
+        let c = read_cloud_cfg(&app2);
+        // 距上次同步不足 30 分钟则跳过，等待合适的自动上传时机
+        if c.last_sync > 0 && now_ms() - c.last_sync < 30 * 60 * 1000 {
+            continue;
+        }
+        if let Ok(o) = sync_once_blocking(&app2, None) {
+            let _ = finish_sync(&app2, &o);
+            let _ = app2.emit("cloud-status", o.to_json());
+        }
+    });
 }
 
 fn local_has_count(local: &Value) -> usize {

@@ -394,6 +394,19 @@ fn pick_winner(local: Option<&Value>, cloud: Option<&Value>) -> Option<Value> {
     }
 }
 
+/* 图片是「只增不删」的附加数据（删除走的是字节+标记同步删除）：
+   冲突裁决选出一版后，把败方多出来的图片按 id 并入，避免老版本裁决吞掉新插入的图片。 */
+fn union_images(winner: &mut Value, loser: &Value) {
+    let (Some(w_obj), Some(l_obj)) = (winner.as_object_mut(), loser.as_object()) else { return };
+    let (Some(w_imgs), Some(l_imgs)) = (w_obj.get_mut("images").and_then(|v| v.as_array_mut()), l_obj.get("images").and_then(|v| v.as_array())) else { return };
+    for im in l_imgs {
+        let id = im["id"].as_str().unwrap_or("");
+        if !id.is_empty() && !w_imgs.iter().any(|x| x["id"].as_str() == Some(id)) {
+            w_imgs.push(im.clone());
+        }
+    }
+}
+
 /// base / local / cloud 三份数据 → 合并结果。base 为 None 时按「无共同祖先」处理（并集）。
 pub fn merge_pack(base: Option<&Value>, local: &Value, cloud: &Value) -> MergeResult {
     let mut out = serde_json::Map::new();
@@ -451,6 +464,17 @@ pub fn merge_pack(base: Option<&Value>, local: &Value, cloud: &Value) -> MergeRe
                     pick_winner(l, r)
                 }
             };
+            let mut winner = winner;
+            /* 图片并入：仅当两端内容真的不同时才可能走到这里，图片取并集防吞图 */
+            if let (Some(l), Some(r)) = (l, r) {
+                if l_changed && r_changed {
+                    if winner.as_ref() == Some(l) {
+                        if let Some(w) = winner.as_mut() { union_images(w, r); }
+                    } else if winner.as_ref() == Some(r) {
+                        if let Some(w) = winner.as_mut() { union_images(w, l); }
+                    }
+                }
+            }
             if let Some(v) = winner {
                 merged.push(v);
             }

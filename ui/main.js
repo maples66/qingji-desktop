@@ -25,12 +25,21 @@ const FREQ_OPTS = [["none", "不设重复"], ["once", "单次截止"], ["daily",
 let saveT = null, cfgT = null;
 /* 本地有未保存改动的备忘（用于并发编辑冲突检测） */
 const dirtyNotes = new Set();
-/* 保存状态：typing → saving → saved(含时间) / failed(可重试、可复制) */
+/* 手动保存模式的草稿标记：输入只进内存，点「保存」或退出前确认后才落盘 */
+let draftDirty = false;
+/* 保存状态：draft(未保存草稿) → saving → saved(含时间) / failed(可重试、可复制) */
 function setSaveState(kind) {
   const el = $("#saveState"); if (!el) return;
-  el.classList.remove("typing", "err");
+  const sb = $("#btnSaveNow");
+  el.classList.remove("typing", "err", "draft");
+  if (sb) sb.classList.remove("attn");
   const retry = $("#saveRetry"), copy = $("#saveCopy");
-  if (kind === "typing") { el.textContent = "正在输入…"; el.classList.add("typing"); if (retry) retry.hidden = true; if (copy) copy.hidden = true; }
+  /* 保存按钮只在「有草稿 / 保存失败」时出现；已保存态恢复显示状态与时间 */
+  const showBtn = kind === "draft" || kind === "failed";
+  if (sb) sb.hidden = !showBtn;
+  el.hidden = kind === "draft";
+  if (kind === "draft") { el.textContent = "未保存 · 草稿"; el.classList.add("draft"); if (sb) sb.classList.add("attn"); if (retry) retry.hidden = true; if (copy) copy.hidden = true; }
+  else if (kind === "typing") { el.textContent = "正在输入…"; el.classList.add("typing"); if (retry) retry.hidden = true; if (copy) copy.hidden = true; }
   else if (kind === "saving") { el.textContent = "正在保存…"; el.classList.add("typing"); }
   else if (kind === "saved") {
     el.textContent = "已保存 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
@@ -43,11 +52,20 @@ function setSaveState(kind) {
     toast("保存失败：内容尚未写入磁盘。可点「重试保存」，或先「复制内容」备份。", "err");
   }
 }
+/* 手动保存成功后立即触发一次云端同步（后台执行，不阻塞界面）：
+   这样关闭软件时改动标记已被清零，退出不再二次连 IMAP，秒关。 */
+function syncCloudSoon() {
+  if (!cloudCfg.enabled) return;
+  Bridge.cloudSync(null).then(res => {
+    if (res && res.message) { /* 静默；状态在设置页可见 */ }
+  }).catch(() => {});
+}
 async function writeData(force) {
   setSaveState("saving");
   try {
     const res = await Bridge.save({ version: 2, notes, cats }, force);
     if (res && res.ok === false) { setSaveState("failed"); return res; }
+    draftDirty = false;
     /* 采用磁盘上的权威版本（含 rev）：否则本地版本号一直落后，
        每次自动保存都会重复判定为「在另一窗口被更新」并反复弹提示 */
     if (res && res.resolved && res.resolved.length) {
@@ -55,7 +73,7 @@ async function writeData(force) {
       QW.applyResolved(notes, res.resolved);
       for (const r of res.resolved) if (r.id === state.activeId) activeTouched = true;
       dirtyNotes.clear();
-      const typing = document.activeElement === $("#edTitle") || document.activeElement === $("#edBody");
+      const typing = document.activeElement === $("#edTitle") || ($("#edBody") && $("#edBody").contains(document.activeElement));
       if (activeTouched && !typing) renderEditor();
     }
     if (res && res.conflicts && res.conflicts.length) {
@@ -93,9 +111,29 @@ function persistSettings(immediate) {
 /* 兼容旧调用：note 相关用 persist()，settings 相关用 persistSettings() */
 const persist = persistData;
 
+/* 其它窗口（悬浮窗 / 钉屏）写盘后同步本窗口：
+   否则本窗口的内存副本会一直落后，下次保存时版本号打平，
+   冲突合并会判「磁盘更新」而把本地改动（含图片）静默丢弃 —— 这是图片丢失的根因。 */
+Bridge.onChange(async () => {
+  if (draftDirty) { await writeData(false); return; }   /* 先把草稿落盘，避免被旧版本判赢 */
+  try {
+    const d = window.QD.migrateData(await Bridge.load());
+    if (d && Array.isArray(d.notes)) {
+      notes = d.notes; cats = d.cats || [];
+      dirtyNotes.clear();
+      renderAll();
+    }
+  } catch {}
+});
+
 /* ── 设置应用 ── */
 function systemDark() { return matchMedia("(prefers-color-scheme: dark)").matches; }
-function resolveTheme() { return settings.theme === "auto" ? (systemDark() ? "dark" : "light") : settings.theme; }
+/* 已知主题直接生效（auto 之外的值透传给 data-theme），未知值回退跟随系统 */
+function resolveTheme() {
+  const t = settings.theme;
+  if (window.QD.THEMES.some(x => x.id === t)) return t;
+  return systemDark() ? "dark" : "light";
+}
 /* 编辑区正文宽度优先：窗口不够宽时先压缩列表列，不把正文挤成窄列 */
 const ED_MIN = 360;
 function listWidthNow() {
@@ -130,7 +168,7 @@ const noteById = id => notes.find(n => n.id === id);
 const catName = id => cats.find(c => c.id === id)?.name || "未分类";
 const isDone = n => QW.effectiveDone(n);
 function baseList() {
-  if (state.view === "trash") return notes.filter(n => n.deleted);
+  if (state.view === "trash") return notes.filter(n => n.deleted && !n.purged);
   if (state.view === "fav") return liveNotes().filter(n => n.fav);
   if (state.view === "freq") return liveNotes().filter(n => QW.isRepeating(n.freq) && !isDone(n));
   if (state.view === "cat") return liveNotes().filter(n => n.catId === state.catId);
@@ -175,10 +213,7 @@ function hl(text) {
 /* ── 渲染 ── */
 function renderSidebar() {
   const act = n => !isDone(n);
-  /* 「全部备忘录」的数量以括号文本显示在名称后；其余视图仍用计数徽标 */
-  const allN = liveNotes().filter(act).length;
-  const cntAll = $('[data-count="all"]');
-  if (cntAll) cntAll.textContent = `（共${allN}条）`;
+  /* 「全部备忘录」的数量已移到中间栏目列表头标题后（v1.4.5-p1）；其余视图仍用计数徽标 */
   $('[data-count="fav"]').textContent = liveNotes().filter(n => n.fav && act(n)).length;
   $('[data-count="freq"]').textContent = liveNotes().filter(n => QW.isRepeating(n.freq) && act(n)).length;
   $('[data-count="trash"]').textContent = notes.filter(n => n.deleted).length;
@@ -215,8 +250,10 @@ function renderList() {
   const listEl = $("#noteList");
   listEl.classList.toggle("compact", compact);
   requestAnimationFrame(() => listEl.classList.toggle("narrow", listEl.clientWidth < 260));
-  $("#listTitle").textContent = searching ? `“${state.search.trim()}” 的搜索结果` : titles[state.view];
-  /* 全部视图的数量已在侧栏「全部备忘录（共 x 条）」显示，列表头不再重复 */
+  const titleTxt = searching ? `“${state.search.trim()}” 的搜索结果` : titles[state.view];
+  /* 「全部备忘录」的总数以小字跟在标题后面（v1.4.5-p1 起从侧栏移到这里，不再挤压侧栏文字） */
+  const allCnt = `（共${liveNotes().filter(n => !isDone(n)).length}条）`;
+  $("#listTitle").innerHTML = esc(titleTxt) + (state.view === "all" && !searching ? `<span class="lh-count">${esc(allCnt)}</span>` : "");
   $("#listCount").textContent = searching ? `找到 ${arr.length} 条` : (state.view === "all" ? "" : (arr.length + " 条备忘"));
   const sortName = (SORTS.find(s => s[0] === (state.sort || "updated")) || SORTS[0])[1];
   const sortBtn = $("#sortBtn");
@@ -234,13 +271,18 @@ function renderList() {
     const done = isDone(n);
     const compact = listDensity() === "compact";
     const sum = compact ? "" : QW.summaryOf(n);
+    const unt = !!n.untitled;
+    const bodyTxt = QW.summaryOf(n);
     const meta = QW.metaLine(n, cats, compact);
     /* 置顶：不再用图标，改为标题最前的红色「置顶」描边标签（更强视觉提醒） */
     const pinTag = n.pinned ? '<span class="ni-pin-tag">置顶</span>' : "";
     /* 分类：放到与时间同一行的最右侧，显示完整名称 */
     const catLabel = n.catId ? catName(n.catId) : "";
     const showCat = !!(catLabel && catLabel !== "未分类");
+    const tds = (n.text || "").match(/^\s*[-*]\s+\[[ xX]\]/gm);
     const marks = (n.fav ? '<i class="ic ic-star-fill" title="已收藏" aria-label="已收藏"></i>' : "") +
+                  (tds && tds.length ? `<span class="ni-task-tag" title="分点进度">${((n.text.match(/^\s*[-*]\s+\[[xX]\]/gm) || []).length)}/${tds.length}</span>` : "") +
+                  (n.images && n.images.length ? `<i class="ic ic-image" title="含 ${n.images.length} 张图片" aria-label="含图片"></i>` : "") +
                   (QW.isRepeating(n.freq) ? '<i class="ic ic-nav-repeat" title="周期任务" aria-label="周期任务"></i>' : "") +
                   (n.deleted ? '<i class="ic ic-trash" title="已删除" aria-label="已删除"></i>' : "");
     const trashBtns = n.deleted ? `<span class="ni-cat"><button data-restore="${n.id}">恢复</button>&nbsp;<button data-purge="${n.id}">彻底删除</button></span>` : "";
@@ -251,10 +293,10 @@ function renderList() {
         ${state.view === "trash" ? "" : `<button class="ni-check ${done ? "on" : ""}" data-done="${n.id}" title="${done ? "标记未完成" : "标记已完成"}" aria-label="${done ? "标记未完成" : "标记已完成"}"><i class="ic ${done ? "ic-checkbox-checked" : "ic-checkbox"}"></i></button>`}
         <div class="ni-main">
           <div class="ni-top">
-            ${pinTag}<span class="ni-title">${hl(n.title) || "（无标题）"}</span>
+            ${pinTag}<span class="ni-title${unt ? " ni-unt" : ""}">${ unt ? (hl(bodyTxt) || "（无内容）") : (hl(n.title) || "（无标题）") }</span>
             <span class="ni-mark">${marks}</span>
           </div>
-          ${sum ? `<div class="ni-desc">${hl(sum)}</div>` : ""}
+          ${ (sum && !unt) ? `<div class="ni-desc">${hl(sum)}</div>` : "" }
           ${(meta.text || footCat || n.deleted) ? `<div class="ni-foot">${meta.text ? `<span class="${meta.cls}">${meta.text}</span>` : ""}${footCat}${trashBtns}</div>` : ""}
           ${n.timer && n.timer.added ? `<div class="ni-timer">${QW.timerControls(n)}</div>` : ""}
         </div>
@@ -275,34 +317,451 @@ function fmtFull(ts) {
 
 /* 字数口径：不含空格、换行与 Markdown 标记（tooltip 里说明） */
 function countText(text) {
-  const plain = String(text || "").replace(/(\*\*|__|~~|\*|_|`|!\[|\]\([^)]*\))/g, "");
+  const plain = String(text || "")
+    .replace(/\[\[img:[^\]]*\]\]/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<\/?u>/gi, "")
+    .replace(/^(\s*)[-*]\s+\[[ xX]\]\s?/gm, "$1")
+    .replace(/(\*\*|__|~~|\*|_|`|!\[|\]\([^)]*\))/g, "");
   return plain.replace(/\s/g, "").length;
 }
 
 /* 编辑区太窄时（例如系统缩放 130%）收起 chip 里的状态短语，但保留图标与名称 */
+/* 工具栏按可用宽度迭代折叠（统一规则）：删除线→胶囊提示→胶囊图标→分点/插入文字，
+   被折叠的命令仍可从「更多格式」「+ 插入」菜单使用 */
 function fitChips() {
-  const row = document.querySelector(".ed-freq");
-  if (!row) return;
-  const w = row.clientWidth;
+  const pane = document.querySelector(".editor-pane");
+  const bar = document.getElementById("edToolbar");
+  if (!bar || !pane) return;
+  const w = pane.clientWidth;
   if (!w) return;
-  /* 三个 chip 完整显示约需 360px（含图标与状态短语） */
-  row.classList.toggle("chips-narrow", w < 356);
+  bar.classList.remove("tbar-tight", "tbar-iconly", "tbar-tight2");
+  if (w < 560) bar.classList.add("tbar-tight");
+  if (w < 460) bar.classList.add("tbar-iconly");
+  if (w < 400) bar.classList.add("tbar-tight2");
+  /* 兜底：按子元素实测总宽判断是否溢出（flex:none 子项不会收缩，必须折叠保证不被裁切） */
+  const overflow = () => {
+    const kids = Array.from(bar.children).filter(g => getComputedStyle(g).display !== "none");
+    let need = Math.max(0, kids.length - 1) * 4; /* gap */
+    kids.forEach(g => { need += g.getBoundingClientRect().width; });
+    window.__dbgNeed = Math.round(need);
+    return need > bar.clientWidth + 1;
+  };
+  let guard = 0;
+  while (overflow() && guard < 3) {
+    if (!bar.classList.contains("tbar-tight")) bar.classList.add("tbar-tight");
+    else if (!bar.classList.contains("tbar-iconly")) bar.classList.add("tbar-iconly");
+    else break;
+    guard++;
+  }
+}
+
+/* ── 备忘图片：保存到数据(可跨设备/云同步) 或 仅保存本机路径(单设备) ── */
+const IMG_MAX_EDGE = 1600;      // 内联存储前，超长边压缩到该像素
+const IMG_KEEP_RAW_BYTES = 1_500_000; // 原图 base64 不超过此且尺寸不大则原样保留（保透明/无损）
+const imgCache = new Map();     // path 模式：绝对路径 → 已读出的 data:URL 缓存
+
+function fileToDataURL(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+}
+function loadImageEl(url) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
+}
+function baseName(p) { return String(p).split(/[\\/]/).pop() || p; }
+/* 把图片按最长边等比压缩到 IMG_MAX_EDGE 以内，转 JPEG（白底，避免透明变黑） */
+async function downscaleEmbed(dataUrl) {
+  const im = await loadImageEl(dataUrl);
+  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+  if (!w || !h) return { url: dataUrl, mime: (dataUrl.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", w, h };
+  if (w <= IMG_MAX_EDGE && h <= IMG_MAX_EDGE && dataUrl.length <= IMG_KEEP_RAW_BYTES) return { url: dataUrl, mime: (dataUrl.match(/^data:([^;]+)/) || [])[1] || "image/jpeg", w, h };
+  const s = Math.min(1, IMG_MAX_EDGE / Math.max(w, h));
+  const tw = Math.max(1, Math.round(w * s)), th = Math.max(1, Math.round(h * s));
+  const c = document.createElement("canvas"); c.width = tw; c.height = th;
+  const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, tw, th); ctx.drawImage(im, 0, 0, tw, th);
+  return { url: c.toDataURL("image/jpeg", 0.85), mime: "image/jpeg", w: tw, h: th };
+}
+
+/* 首次使用询问保存方式；已选过则直接回调 */
+function chooseImageMode(cb) {
+  if (settings.imageStorage === "embed" || settings.imageStorage === "path") { cb(settings.imageStorage); return; }
+  openModal("选择备忘图片的保存方式", `
+    <p class="set-note" style="margin:0 0 12px">图片有两种存法，之后可在「设置 → 通用」随时更改：</p>
+    <div class="rem-notify">
+      <button class="nm-btn" id="imgModeEmbed" type="button"><span class="nm-radio"></span><span><span class="nm-t">保存到数据（推荐）</span><span class="nm-d">图片保存进备忘，可随备份 / 云存储同步到其它设备；会自动压缩大图以控制体积</span></span></button>
+      <button class="nm-btn" id="imgModePath" type="button"><span class="nm-radio"></span><span><span class="nm-t">仅保存本机路径</span><span class="nm-d">只记录图片在本机的位置，不占备份空间；换设备或原文件移动后将无法显示</span></span></button>
+    </div>`, null, null, { customBind: true, after: () => {
+      $("#imgModeEmbed").onclick = () => { settings.imageStorage = "embed"; persistSettings(true); closeModal(); cb("embed"); };
+      $("#imgModePath").onclick = () => { settings.imageStorage = "path"; persistSettings(true); closeModal(); cb("path"); };
+    } });
+}
+
+/* 插入图片：用系统文件框选图，插入到光标所在正文 */
+function addImagesAtCaret() {
+  const n = noteById(state.activeId);
+  if (!n) { toast("先选择或新建一条备忘"); return; }
+  restoreSel(); edRoot().focus();
+  const line = currentLine();
+  pendingImgAnchor = (line && line.nodeType === 1 && edRoot().contains(line)) ? line : (edRoot().lastElementChild || null);
+  const target = n; // 记录目标备忘，避免异步读图期间切换备忘导致插错位置/丢失
+  chooseImageMode(mode => {
+    Bridge.pickImages().then(paths => {
+      if (!paths || !paths.length) return;
+      if (mode === "embed") handleEmbedPaths(paths, target); else handlePaths(paths, target);
+    });
+  });
+}
+let pendingImgAnchor = null;
+/* 行内插入图片块。目标备忘对象可能在异步读图期间被保存合并替换（notesArr[i] = r），
+   因此一律按 id 取最新引用；若用户已切走，绝不把图片塞进当前 DOM（会污染别的备忘） */
+async function insertImageBlocks(ids, target) {
+  const src = target || noteById(state.activeId); if (!src || !ids.length) return;
+  const n = noteById(src.id);
+  if (!n) { toast("原备忘已被删除，图片未插入", "err"); return; }
+  if (state.activeId !== n.id) {
+    /* 已切到其它备忘：把标记追加到目标备忘文本，等它再次打开时自然渲染 */
+    const marks = ids.map(id => `[[img:${id}]]`).join("\n");
+    n.text = (n.text ? n.text.replace(/\s+$/, "") + "\n" : "") + marks;
+    touchNote(n);
+  const res = await persist(true); renderList();
+  await healLostImages(n.id, ids, n, res);
+  toast(`已把 ${ids.length} 张图片存入「${n.title || "无标题备忘"}」`);
+    return;
+  }
+  const ed = edRoot();
+  let ref = pendingImgAnchor && ed.contains(pendingImgAnchor) ? pendingImgAnchor : ed.lastElementChild;
+  for (const id of ids) {
+    const ln = makeImgLine(id);
+    if (ref) ref.after(ln); else ed.prepend(ln);
+    ref = ln;
+  }
+  hydrateInlineImages();
+  n.text = serializeEditor();
+  touchNote(n);
+  const res = await persist(true);   /* 图片数据立即落盘，避免切换/退出丢失 */
+  renderList();
+  await healLostImages(n.id, ids, n, res);
+}
+
+/* 冲突合并采用磁盘旧版本时（其它窗口遗留的较高 rev），刚插入的图片可能被丢弃：
+   这里从插入前的对象里找回图片字节与内联标记，补回后强制写盘一次。 */
+async function healLostImages(id, ids, preSave, res) {
+  const cur = noteById(id); if (!cur) return;
+  const conflicts = (res && res.conflicts) || [];
+  const gone = ids.filter(x => !(cur.images || []).some(im => im.id === x));
+  if (!gone.length) return;
+  const pool = ((preSave && preSave.images) || []).filter(im => gone.includes(im.id));
+  if (!pool.length) return;
+  cur.images = (cur.images || []).concat(pool);
+  const needMark = gone.filter(x => !(cur.text || "").includes(`[[img:${x}]]`));
+  if (needMark.length) {
+    cur.text = (cur.text ? cur.text.replace(/\s+$/, "") + "\n" : "") + needMark.map(x => `[[img:${x}]]`).join("\n");
+  }
+  cur.rev = (cur.rev || 0) + 1; cur.updated = Date.now();
+  await persist(true); renderList();
+  if (conflicts.length) toast("图片已补回并覆盖旧版本（该备忘在其它窗口有过改动）");
+}
+
+/* embed：读取所选文件的字节 → 压缩 → 存进 n.images（随备份/云同步）。
+   每次异步读图后按 id 重新取备忘引用：保存合并可能已替换对象，避免写进旧对象后丢失 */
+async function handleEmbedPaths(paths, target) {
+  const src = target || noteById(state.activeId); if (!src || !paths || !paths.length) return;
+  src.images = src.images || [];
+  toast("正在处理图片…");
+  const ids = [];
+  for (const p of paths) {
+    const n = noteById(src.id);
+    if (!n) { toast("原备忘已被删除，图片未插入", "err"); return; }
+    n.images = n.images || [];
+    try {
+      const raw = await Bridge.readImage(p);
+      if (!raw) { toast("图片读取失败：" + baseName(p), "err"); continue; }
+      const mime = (raw.match(/^data:([^;]+)/) || [])[1] || "image/png";
+      const cur = noteById(src.id) || n;   /* readImage 也是异步点，重新取引用 */
+      cur.images = cur.images || [];
+      if (mime === "image/gif") { const id = uid(); cur.images.push({ id, mode: "embed", src: raw, name: baseName(p), mime: "image/gif", w: 0, h: 0 }); ids.push(id); continue; }
+      const r = await downscaleEmbed(raw);
+      const id = uid(); (noteById(src.id) || cur).images.push({ id, mode: "embed", src: r.url, name: baseName(p), mime: r.mime, w: r.w, h: r.h }); ids.push(id);
+    } catch (e) { toast("图片处理失败：" + (e && e.message || e), "err"); }
+  }
+  if (ids.length) { await insertImageBlocks(ids, src); toast(`已插入 ${ids.length} 张图片（保存到数据，可跨设备同步）`); }
+}
+
+async function handlePaths(paths, target) {
+  const src = target || noteById(state.activeId); if (!src || !paths || !paths.length) return;
+  const n = noteById(src.id);
+  if (!n) { toast("原备忘已被删除，图片未插入", "err"); return; }
+  n.images = n.images || [];
+  const ids = [];
+  for (const p of paths) {
+    const id = uid(); n.images.push({ id, mode: "path", src: p, name: baseName(p), mime: "", w: 0, h: 0 }); ids.push(id);
+  }
+  if (ids.length) { await insertImageBlocks(ids, n); toast(`已插入 ${ids.length} 张图片（仅本机路径，换设备不显示）`); }
+}
+
+function openImageView(id) {
+  const n = noteById(state.activeId); const im = (n.images || []).find(x => x.id === id); if (!im) return;
+  const open = url => {
+    if (!url) { toast("图片不可用：可能是本机以外的路径，或原文件已被移动 / 删除", "err"); return; }
+    $("#imgviewImg").src = url; $("#imgviewCap").textContent = im.name || ""; $("#imgview").hidden = false;
+  };
+  if (im.mode === "embed") { open(im.src); return; }
+  const c = imgCache.get(im.src);
+  if (c) { open(c); return; }
+  Bridge.readImage(im.src).then(u => { if (u) imgCache.set(im.src, u); open(u); });
+}
+function closeImageView() { const b = $("#imgview"); if (b && !b.hidden) { b.hidden = true; $("#imgviewImg").removeAttribute("src"); } }
+
+/* ── 正文内联编辑器：单个 contenteditable，光标/回车用浏览器原生行为（最稳） ── */
+/* 存储格式：普通行=原文；分点行="- [ ] 文本"/"- [x] 文本"；图片行="[[img:ID]]"（字节存于 n.images）；
+   行内格式以 Markdown 标记存储：加粗 **x**、斜体 *x*、删除线 ~~x~~、下划线 <u>x</u>、行内代码 `x`、链接 [文字](网址) */
+const INLINE_MD_RE = /<u>[\s\S]+?<\/u>|\*\*\*[\s\S]+?\*\*\*|\*\*[\s\S]+?\*\*|\*[\s\S]+?\*|~~[\s\S]+?~~|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g;
+/* 把带行内标记的文本解析成 DOM 片段（加粗/斜体/删除线/下划线/行内代码/链接），无标记的保持纯文本 */
+function parseInline(text) {
+  const frag = document.createDocumentFragment();
+  const raw = String(text || "");
+  const re = new RegExp(INLINE_MD_RE.source, "g");
+  let last = 0, m;
+  while ((m = re.exec(raw))) {
+    if (m.index > last) frag.appendChild(document.createTextNode(raw.slice(last, m.index)));
+    const tok = m[0];
+    if (tok.startsWith("<u>")) {
+      const el = document.createElement("u"); el.appendChild(parseInline(tok.slice(3, -4))); frag.appendChild(el);
+    } else if (tok.startsWith("***")) {
+      const st = document.createElement("strong"); const em = document.createElement("em");
+      em.appendChild(parseInline(tok.slice(3, -3))); st.appendChild(em); frag.appendChild(st);
+    } else if (tok.startsWith("**")) {
+      const el = document.createElement("strong"); el.appendChild(parseInline(tok.slice(2, -2))); frag.appendChild(el);
+    } else if (tok.startsWith("*")) {
+      const el = document.createElement("em"); el.appendChild(parseInline(tok.slice(1, -1))); frag.appendChild(el);
+    } else if (tok.startsWith("~~")) {
+      const el = document.createElement("s"); el.appendChild(parseInline(tok.slice(2, -2))); frag.appendChild(el);
+    } else if (tok.startsWith("`")) {
+      const el = document.createElement("code"); el.className = "md-code"; el.appendChild(parseInline(tok.slice(1, -1))); frag.appendChild(el);
+    } else {
+      const mm = tok.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      const el = document.createElement("span"); el.className = "md-link"; el.dataset.href = mm ? mm[2] : "";
+      el.title = mm ? mm[2] : ""; el.appendChild(parseInline(mm ? mm[1] : tok)); frag.appendChild(el);
+    }
+    last = m.index + tok.length;
+  }
+  if (last < raw.length) frag.appendChild(document.createTextNode(raw.slice(last)));
+  return frag;
+}
+function edRoot() { return $("#edBody"); }
+function makeTextLine(text) {
+  const d = document.createElement("div"); d.className = "ln";
+  if (/^\s*>/.test(text)) d.classList.add("md-quote");   /* 引用行：> 前缀保留在文本里，仅加样式 */
+  if (text) d.appendChild(parseInline(text)); else d.innerHTML = "<br>";
+  return d;
+}
+function makeTodoLine(text, done) {
+  const d = document.createElement("div"); d.className = "ln todo" + (done ? " done" : "");
+  const ck = document.createElement("span"); ck.className = "ck"; ck.setAttribute("contenteditable", "false");
+  ck.setAttribute("role", "checkbox"); ck.dataset.d = done ? "1" : "0"; ck.title = done ? "标记未完成" : "标记完成";
+  d.appendChild(ck);
+  if (text) d.appendChild(parseInline(text)); else d.appendChild(document.createElement("br"));
+  return d;
+}
+function makeImgLine(id) {
+  const d = document.createElement("div"); d.className = "ln imgln"; d.setAttribute("data-id", id); d.setAttribute("contenteditable", "false");
+  const img = document.createElement("img"); img.className = "inline-img"; img.setAttribute("data-imid", id); img.alt = "图片"; img.title = "点击查看大图";
+  const x = document.createElement("span"); x.className = "img-x"; x.setAttribute("data-delimg", id); x.title = "移除图片"; x.textContent = "×";
+  d.appendChild(img); d.appendChild(x); return d;
+}
+/* 单个节点 → 带 Markdown 标记的文本（加粗 ** 、斜体 * 、下划线 <u> 、删除线 ~~ 、行内代码 ` 、链接 []()） */
+function mdNode(c) {
+  if (c.nodeType === 3) return c.textContent;
+  if (c.nodeType !== 1) return "";
+  if (c.classList.contains("ck") || c.classList.contains("img-x")) return "";
+  const t = c.tagName;
+  const inner = inlineMd(c);
+  if (t === "STRONG" || t === "B") return inner ? `**${inner}**` : "";
+  if (t === "EM" || t === "I") return inner ? `*${inner}*` : "";
+  if (t === "U") return inner ? `<u>${inner}</u>` : "";
+  if (t === "S" || t === "STRIKE" || t === "DEL") return inner ? `~~${inner}~~` : "";
+  if (t === "CODE") return inner ? `\`${inner}\`` : "";
+  if (c.classList.contains("md-link")) return `[${inner}](${c.dataset.href || ""})`;
+  if (t === "BR") return "";
+  return inner;
+}
+/* 行内元素 → Markdown 标记（递归汇总子节点） */
+function inlineMd(node) {
+  let s = "";
+  node.childNodes.forEach(c => { s += mdNode(c); });
+  return s;
+}
+const lineText = inlineMd;
+function setEditorBody(text) {
+  const ed = edRoot(); if (!ed) return;
+  ed.innerHTML = "";
+  String(text || "").split("\n").forEach(line => {
+    const im = line.match(/^\[\[img:([^\]]+)\]\]\s*$/);
+    if (im) { ed.appendChild(makeImgLine(im[1])); return; }
+    const td = line.match(/^([-*])\s+\[([ xX])\]\s?(.*)$/);
+    if (td) { ed.appendChild(makeTodoLine(td[3], td[2] !== " ")); return; }
+    ed.appendChild(makeTextLine(line));
+  });
+  if (!ed.childNodes.length) ed.appendChild(makeTextLine(""));
+  hydrateInlineImages(); updateEmptyState();
+}
+function serializeEditor() {
+  const ed = edRoot(); if (!ed) return "";
+  const parts = [];
+  Array.from(ed.childNodes).forEach(node => {
+    if (node.nodeType === 3) { const t = node.textContent; if (t) parts.push(t); return; }
+    if (node.nodeName === "BR") { parts.push(""); return; }
+    if (node.nodeType === 1) {
+      if (node.classList.contains("imgln")) { parts.push(`[[img:${node.getAttribute("data-id")}]]`); return; }
+      if (node.classList.contains("todo")) { const t = lineText(node); parts.push(t ? (node.classList.contains("done") ? "- [x] " : "- [ ] ") + t : ""); return; }
+      if (node.classList.contains("ln")) { parts.push(lineText(node)); return; }
+      parts.push(lineText(node));
+    }
+  });
+  return parts.join("\n");
+}
+function updateEmptyState() { const ed = edRoot(); if (ed) ed.classList.toggle("is-empty", serializeEditor().length === 0); }
+function hydrateInlineImages() {
+  const ed = edRoot(); if (!ed) return;
+  const n = noteById(state.activeId); const imgs = (n && n.images) || [];
+  ed.querySelectorAll("img.inline-img").forEach(el => {
+    const id = el.getAttribute("data-imid"); const im = imgs.find(x => x.id === id); const box = el.closest(".imgln");
+    if (!im) { if (box) box.classList.add("img-missing"); return; }
+    if (im.mode === "embed") { el.src = im.src; return; }
+    const cached = imgCache.get(im.src);
+    if (cached) { el.src = cached; return; }
+    Bridge.readImage(im.src).then(u => {
+      if (u) { imgCache.set(im.src, u); const s = ed.querySelector(`img[data-imid="${id}"]`); if (s) s.src = u; }
+      else { const s = ed.querySelector(`img[data-imid="${id}"]`); if (s && s.closest(".imgln")) s.closest(".imgln").classList.add("img-missing"); }
+    }).catch(() => { if (box) box.classList.add("img-missing"); });
+  });
+}
+
+/* 选区记忆（点工具栏按钮会移出焦点，插入前恢复） */
+let edSel = null;
+document.addEventListener("selectionchange", () => {
+  const sel = getSelection(); if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0); let node = r.startContainer; let inEd = false;
+  while (node) { if (node === edRoot()) { inEd = true; break; } node = node.parentNode; }
+  if (inEd) { edSel = r.cloneRange(); syncFmtButtons(); }
+});
+/* 格式按钮 active 状态跟随选区 */
+function syncFmtButtons() {
+  ["bold", "italic", "underline"].forEach(c => {
+    const b = edRoot().querySelector(`[data-cmd="${c}"]`);
+    let on = false;
+    try { on = document.queryCommandState(c); } catch {}
+    if (b) b.classList.toggle("on", on);
+  });
+  const sb = edRoot().querySelector('[data-cmd="strike"]');
+  let sOn = false;
+  try { sOn = document.queryCommandState("strikeThrough"); } catch {}
+  if (sb) sb.classList.toggle("on", sOn);
+}
+function restoreSel() { if (edSel) { try { const s = getSelection(); s.removeAllRanges(); s.addRange(edSel); } catch {} } }
+function currentLine() {
+  const sel = getSelection(); if (!sel.rangeCount) return null;
+  const ed = edRoot(); let node = sel.anchorNode;
+  if (!node || !ed.contains(node)) return null;
+  if (node === ed) return ed.lastElementChild || null;   /* 光标直接落在根上：视为最后一行 */
+  while (node.parentNode && node.parentNode !== ed) node = node.parentNode;
+  return node;   /* 可能是行元素，也可能是根下的裸文本节点（execCommand 之后会出现） */
+}
+function caretAtStartOfLine() {
+  const sel = getSelection(); if (!sel.rangeCount) return false; const r = sel.getRangeAt(0);
+  if (!r.collapsed) return false; const line = currentLine(); if (!line) return false;
+  const rng = document.createRange(); rng.selectNodeContents(line); rng.setEnd(r.startContainer, r.startOffset);
+  return rng.toString().length === 0;
+}
+function caretToEnd(node) {
+  const ed = edRoot(); ed.focus();
+  const r = document.createRange(); r.selectNodeContents(node); r.collapse(false);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+function focusEditorEnd() { const ed = edRoot(); if (!ed) return; const last = ed.lastElementChild || ed; ed.focus(); caretToEnd(last); }
+/* 分点：把光标所在行整体变成待办项（文字保留在原行，不清空、不另起一行） */
+function insertTodoAtCaret() {
+  const ed = edRoot(); const line = currentLine();
+  if (!ed) return;
+  const isLine = line && line.nodeType === 1 && ed.contains(line);
+  if (isLine && line.classList.contains("todo")) { caretToEnd(line); return; } /* 已是分点行：光标归位即可 */
+  if (isLine && !line.classList.contains("imgln")) {
+    const text = lineText(line);          /* 带行内 Markdown 标记，往返不丢格式 */
+    const t = makeTodoLine(text, false);
+    line.replaceWith(t);
+    caretToEnd(t);
+    onEditBody();
+    return;
+  }
+  /* 裸文本节点（根下直接出现的文字）：把它本身变成分点行，不另起一行 */
+  if (line && line.nodeType === 3 && ed === line.parentNode) {
+    const t = makeTodoLine(line.textContent, false);
+    line.replaceWith(t);
+    caretToEnd(t);
+    onEditBody();
+    return;
+  }
+  const t = makeTodoLine("", false);
+  if (isLine) line.after(t); else ed.appendChild(t);
+  caretToEnd(t);
+  onEditBody();
+}
+/* 退格：空分点行 → 去掉勾选框变普通空行（其余退格交给浏览器原生合并） */
+function onEdKeydown(e) {
+  if (e.key !== "Backspace") return;
+  const line = currentLine();
+  if (line && line.nodeType === 1 && line.classList.contains("todo") && !lineText(line) && caretAtStartOfLine()) {
+    e.preventDefault();
+    line.className = "ln"; line.innerHTML = "<br>"; caretToEnd(line);
+    onEditBody(); renderList();
+  }
+}
+function onEditBody() {
+  const n = noteById(state.activeId); if (!n) return;
+  n.title = $("#edTitle").value;
+  /* 只序列化一次：字数 / 空状态 / n.text 共用同一份结果（打字路径上不再做重复全量遍历） */
+  const text = serializeEditor();
+  n.text = text; n.updated = Date.now(); n.rev = (n.rev || 0) + 1;
+  dirtyNotes.add(n.id);
+  draftDirty = true;          /* 手动保存模式：输入只进内存，等点「保存」或退出确认 */
+  $("#edCount").textContent = `${countText(text)} 字`;
+  const ed = edRoot(); if (ed) ed.classList.toggle("is-empty", text.length === 0);
+  setSaveState("draft");
+}
+function toggleTodoLine(d) {
+  d.classList.toggle("done");
+  const done = d.classList.contains("done"); const ck = d.querySelector(".ck");
+  if (ck) { ck.dataset.d = done ? "1" : "0"; ck.title = done ? "标记未完成" : "标记完成"; }
+  const n = noteById(state.activeId); if (!n) return;
+  n.text = serializeEditor();
+  const todos = Array.from(edRoot().querySelectorAll(".ln.todo"));
+  if (todos.length) { const all = todos.every(l => l.classList.contains("done")); n.done = all; n.doneAt = all ? Date.now() : null; }
+  n.updated = Date.now(); n.rev = (n.rev || 0) + 1; dirtyNotes.add(n.id);
+  persist(true); updateEmptyState(); renderList();
+}
+function deleteImageInline(id) {
+  const n = noteById(state.activeId); if (!n) return;
+  n.images = (n.images || []).filter(x => x.id !== id);
+  const box = edRoot().querySelector(`.imgln[data-id="${id}"]`); if (box) box.remove();
+  if (!edRoot().childNodes.length) edRoot().appendChild(makeTextLine(""));
+  n.text = serializeEditor(); touchNote(n); persist(true); renderList();
 }
 
 function renderEditor() {
   const n = noteById(state.activeId) || null;
-  const editingHere = document.activeElement === $("#edTitle") || document.activeElement === $("#edBody");
+  const editingHere = document.activeElement === $("#edTitle") || ($("#edBody") && $("#edBody").contains(document.activeElement));
   $("#editor").hidden = !n;
   $("#editorEmpty").hidden = !!n || state.view === "trash";
   $("#trashBar").hidden = state.view !== "trash";
   document.querySelector(".editor-pane").classList.toggle("trash-mode", state.view === "trash");
   renderTimer();
   if (!n) return;
+  /* 无标题模式：直接隐藏标题行，正文即内容 */
+  $("#edTitle").style.display = n.untitled ? "none" : "";
   if (!editingHere) {
     /* 只在内容确实变化时才写回输入框：直接赋值会清空原生撤销栈，
        导致自动保存后再按 Ctrl+Z / Ctrl+Y 无法撤销或重做 */
     if ($("#edTitle").value !== (n.title || "")) $("#edTitle").value = n.title || "";
-    if ($("#edBody").value !== (n.text || "")) $("#edBody").value = n.text || "";
+    if (($("#edBody").dataset.sig || "") !== (n.text || "")) { setEditorBody(n.text); $("#edBody").dataset.sig = n.text || ""; }
     $("#edTime").innerHTML = `更新于 <span class="nw">${fmtFull(n.updated)}</span> · 创建于 <span class="nw">${fmtFull(n.created)}</span>`;
     restoreScroll(n.id);
   }
@@ -314,7 +773,7 @@ function renderEditor() {
   $("#btnFav").classList.toggle("on", n.fav);
   setIc("#btnTrash", n.deleted ? "ic-restore" : "ic-trash");
   $("#btnTrash").title = n.deleted ? "从回收站恢复" : "移到回收站";
-  const nm = (QW.NOTIFY_MODES.find(x => x[0] === (n.notify || "msg")) || [])[1] || "消息提示";
+  const nm = (QW.NOTIFY_MODES.find(x => x[0] === (n.notify || "popup")) || [])[1] || "消息提示";
   $("#btnReminder").title = QW.remindOn(n) ? `提醒（${nm}）` : "提醒已关闭：点击开启";
   $("#freqHint").textContent = QW.freqLabelShort(n);
   $("#reminderHint").textContent = !QW.remindOn(n) ? "关闭"
@@ -376,6 +835,7 @@ function openModal(title, bodyHtml, okText, cb, opts = {}) {
   $("#modal").className = "modal" + (opts.wide ? " wide" : "") + (opts.settings ? " settings" : "");
   $("#modalOk").textContent = okText || "确定"; $("#modalOk").hidden = okText === null;
   $("#modalCancel").textContent = opts.cancelText || "取消"; $("#modalCancel").hidden = okText === null;
+  $("#modalCancel").onclick = () => { closeModal(); if (opts.cancelCb) opts.cancelCb(); };
   $("#modal").hidden = false; modalCb = cb;
   if (!opts.noAutoFocus && !opts.customBind) {
     const inp = $("#modalBody input:not([type=range]):not([type=checkbox])");
@@ -386,20 +846,22 @@ function openModal(title, bodyHtml, okText, cb, opts = {}) {
 $("#modalOk").onclick = () => { const inp = $("#modalBody input:not([type=range]):not([type=checkbox])"); if (modalCb) modalCb(inp ? inp.value.trim() : null); closeModal(); };
 $("#modalCancel").onclick = closeModal;
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
-function closeModal() { $("#modal").hidden = true; modalCb = null; remDraft = null; }
+$("#imgview").addEventListener("click", e => { if (e.target.id !== "imgviewImg") closeImageView(); });
+$("#imgviewClose").onclick = closeImageView;
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#imgview").hidden) closeImageView(); });
+function closeModal() { $("#modal").hidden = true; modalCb = null; remDraft = null; if (themePreview) { themePreview = null; applySettings(); } }
 
 /* ── 频次（必选） / 提醒（可选） 专门弹窗 ── */
 let remDraft = null;
 function openReminder(n, focusBlock) {
   if (!n) return;
-  remDraft = { freq: n.freq || "none", remind: QW.remindOn(n), ftime: (n.ftime != null ? n.ftime : QW.timeOf(n)), fdays: (n.fdays || []).slice(), fmdates: (n.fmdates || []).slice(), deadline: n.deadline || null, notify: n.notify || "msg", monthPolicy: n.monthPolicy || "skip" };
+  remDraft = { freq: n.freq || "none", remind: QW.remindOn(n), ftime: (n.ftime != null ? n.ftime : QW.timeOf(n)), fdays: (n.fdays || []).slice(), fmdates: (n.fmdates || []).slice(), deadline: n.deadline || null, notify: n.notify === "msg" ? "popup" : (n.notify || "popup"), monthPolicy: n.monthPolicy || "skip" };
   openModal("任务安排与通知提醒", reminderHtml(), "完成", () => commitReminder(n), { customBind: true, wide: true, cancelText: "取消", after: () => { bindReminder(); if (focusBlock === "remind") { const el = $("#remBlock"); if (el) el.scrollIntoView({ block: "nearest" }); } } });
 }
 function reminderHtml() {
   const NOTIFY_DESC = {
-    msg: "应用内轻提示，出现在窗口底部，不打断当前操作",
-    toast: "通过 Windows 通知中心显示；是否弹出还受系统通知与勿扰设置影响",
-    popup: "弹出居中提醒卡片，最醒目，会打断当前操作"
+    popup: "前台弹提醒卡片；后台时任务栏图标闪烁",
+    toast: "经 Windows 通知中心提醒（需在系统设置允许轻记通知）"
   };
   const r = remDraft;
   return `<div class="rem-block">
@@ -414,10 +876,10 @@ function reminderHtml() {
       </div>
       <div class="rem-detail" id="remDetail" ${r.remind ? "" : "hidden"}>${remDetailHtml()}</div>
       <div class="rem-notify" id="remNotify" ${r.remind ? "" : "hidden"}>${QW.NOTIFY_MODES.map(([v, l]) => `<button class="nm-btn ${r.notify === v ? "on" : ""}" data-nm="${v}" role="radio" aria-checked="${r.notify === v}"><span class="nm-radio"></span><span><span class="nm-t">${l}</span><span class="nm-d">${NOTIFY_DESC[v] || ""}</span></span></button>`).join("")}</div>
-      <p class="rem-tip" id="remOffTip" ${r.remind ? "hidden" : ""}>到点不会弹出通知，但截止状态仍会显示在列表中。</p>
+      <p class="rem-tip" id="remOffTip" ${r.remind ? "hidden" : ""}>关闭后到点不通知，仅列表显示截止状态。</p>
     </div>
     <div class="rem-block">
-      <div class="rem-block-title">结果预览</div>
+      <div class="rem-block-title">下一次发生时间</div>
       <div class="rem-preview" id="remPreview">${remPreviewHtml()}</div>
     </div>`;
 }
@@ -448,13 +910,12 @@ function remDetailHtml() {
   }
   const h = Math.floor((r.ftime ?? 540) / 60), m = (r.ftime ?? 540) % 60;
   const p = x => String(x).padStart(2, "0");
-  return `<div class="rem-field"><label>提醒时间（每天几点）</label><input type="time" id="remTime" value="${p(h)}:${p(m)}"></div>`;
+  return `<div class="rem-field"><label>提醒时间</label><input type="time" id="remTime" value="${p(h)}:${p(m)}"></div>`;
 }
-/* 结果预览：始终显示下一次发生时间；提醒关闭时明确说明「不会通知」 */
+/* 下一次发生时间预览 */
 function remPreviewHtml() {
   const r = remDraft, tmp = { freq: r.freq, ftime: r.ftime, fdays: r.fdays, fmdates: r.fmdates, deadline: r.deadline, created: Date.now() };
   const WD2 = ["日", "一", "二", "三", "四", "五", "六"];
-  /* 用系统区域格式显示日期，避免固定「月 / 日」写法 */
   const full = ts => {
     const d = new Date(ts), p = x => String(x).padStart(2, "0");
     let date;
@@ -465,16 +926,16 @@ function remPreviewHtml() {
   const notifyTxt = r.remind ? "会通知" : "不会通知";
   if (QW.isRepeating(r.freq)) {
     const nx = QW.nextDue(tmp);
-    if (!nx) return `下一次发生：还没定 —— 请选择重复规则与提醒时间。当前${notifyTxt}。`;
-    return `下一次发生：${full(nx)}（本机时间） · ${notifyTxt}`;
+    if (!nx) return `还没定 · ${notifyTxt}`;
+    return `${full(nx)} · ${notifyTxt}`;
   }
   if (r.freq === "once") {
-    if (!r.deadline) return `下一次发生：还没定 —— 请设置最迟完成时间。当前${notifyTxt}。`;
+    if (!r.deadline) return `还没定 · ${notifyTxt}`;
     const dl = new Date(r.deadline).getTime();
-    if (isNaN(dl)) return "下一次发生：日期无效。";
-    return `最迟完成：${full(dl)}（本机时间）${dl < Date.now() ? " · 已过期" : ""} · ${notifyTxt}`;
+    if (isNaN(dl)) return "日期无效";
+    return `最迟完成：${full(dl)}${dl < Date.now() ? " · 已过期" : ""} · ${notifyTxt}`;
   }
-  return `下一次发生：没有固定安排 · ${notifyTxt}`;
+  return `没有固定安排 · ${notifyTxt}`;
 }
 function refreshRem() {
   $("#remFreqDetail").innerHTML = remFreqDetailHtml();
@@ -518,7 +979,7 @@ function commitReminder(n) {
   n.fmdates = n.freq === "monthly" ? remDraft.fmdates.slice() : [];
   if (!QW.isRepeating(n.freq) && n.freq !== "once") n.deadline = null;
   else n.deadline = remDraft.deadline || null;
-  n.notify = remDraft.notify || "msg";
+  n.notify = remDraft.notify || "popup";
   n.monthPolicy = remDraft.monthPolicy || "skip";
   QW.touchNote(n);
   persist(true); renderAll();
@@ -591,7 +1052,7 @@ function startDisplayHeartbeat() {
   Bridge.onAppTick(() => {
     /* 「已逾期 / 提醒 / 更新」按当前时刻重算；正在编辑时不打扰输入 */
     const ae = document.activeElement;
-    const editing = ae && (ae.id === "edTitle" || ae.id === "edText");
+    const editing = ae && (ae.id === "edTitle" || $("#edBody") && $("#edBody").contains(ae));
     renderList();
     if (!editing) renderEditor();
   });
@@ -601,6 +1062,7 @@ function toggleDone(id) {
   const n = noteById(id); if (!n) return;
   n.done = !isDone(n) ? true : false;
   n.doneAt = n.done ? Date.now() : null;
+  QW.applyDoneToText(n); // 备忘勾选 → 同步正文内联分点的勾选
   QW.touchNote(n);
   persist(true); renderAll();
 }
@@ -729,11 +1191,43 @@ bindSplit($("#sideSplit"), ".sidebar", "sideW", 190, 260);
 bindSplit($("#listSplit"), ".list-pane", "listW", 230, 360);
 
 /* ── 窗口控制（Tauri） ── */
+/* 手动保存：点「保存」或退出确认后才写盘 */
+async function saveNow() {
+  await writeData(false);
+  renderSidebar(); renderList();
+  /* 保存成功后立即触发云端同步（后台），关闭软件时不会再二次同步 */
+  if (draftDirty === false) syncCloudSoon();
+}
+$("#btnSaveNow").onclick = saveNow;
+/* Ctrl+S：手动保存当前草稿（不关闭窗口） */
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "s" || e.key === "S")) {
+    e.preventDefault();
+    if (draftDirty) saveNow(); else toast("没有需要保存的修改");
+  }
+});
+/* 退出前的草稿确认：保存并退出 / 丢弃修改并退出；右上角 ✕ 仅关闭弹窗（不退出） */
+function showQuitPrompt() {
+  openModal("未保存的草稿",
+    `<p style="font-size:13px;color:var(--ink-2);line-height:1.8">当前有未保存的修改。退出前要先保存吗？</p>`,
+    "保存并退出",
+    async () => { draftDirty = false; await writeData(false); Bridge.quit(); },
+    { cancelText: "丢弃修改", cancelCb: discardAndQuit });
+}
+async function discardAndQuit() {
+  draftDirty = false; dirtyNotes.clear();
+  try {
+    const d = window.QD.migrateData(await Bridge.load());
+    if (d && Array.isArray(d.notes)) { notes = d.notes; cats = d.cats || []; }
+  } catch {}
+  Bridge.quit();
+}
+/* 托盘「退出」由 Rust 发出 quit-requested，统一走草稿确认 */
+try { const T = window.__TAURI__; if (T && T.event && T.event.listen) T.event.listen("quit-requested", () => { if (draftDirty) showQuitPrompt(); else Bridge.quit(); }); } catch {}
 $("#btnMin").onclick = () => win && win.minimize();
 $("#btnMax").onclick = () => win && win.toggleMaximize();
 $("#btnClose").onclick = async () => {
-  persist(true);
-  if (!settings.closeToTray) { if (win) await Bridge.quit(); return; }
+  if (!settings.closeToTray) { if (draftDirty) { showQuitPrompt(); return; } if (win) await Bridge.quit(); return; }
   if (win) { await Bridge.winShow("main", false); } else { document.getElementById("app").style.display = "none"; }
   toast(getMode() !== "none" ? "已关闭到托盘，浮窗仍在桌面" : "已关闭到托盘（右下角图标可找回）");
 };
@@ -747,8 +1241,10 @@ $("#btnStick").onclick = () => {
   setMode("stick"); toast("钉屏便签已启用：贴桌面、透明、碰到显形（主界面已收起）");
 };
 $("#btnDark").onclick = (() => {
-  let i = 0;
-  return () => { const c = ["auto", "light", "dark"]; i = (i + 1) % 3; settings.theme = c[i]; applySettings(); persistSettings(true); toast("主题：" + ({ auto: "跟随系统", light: "浅色", dark: "深色" })[c[i]]); };
+  const order = ["auto", ...QD.THEMES.map(t => t.id)];
+  const names = { auto: "跟随系统" }; QD.THEMES.forEach(t => names[t.id] = t.name);
+  let i = Math.max(0, order.indexOf(settings.theme));
+  return () => { i = (i + 1) % order.length; settings.theme = order[i]; applySettings(); persistSettings(true); toast("主题：" + names[order[i]]); };
 })();
 
 /* ── 导航 / 分类 / 搜索 / 新建 ── */
@@ -879,9 +1375,10 @@ $("#btnSetCat").onclick = e => {
 async function newNote() {
   const t = Date.now();
   const n = { id: uid(), title: "", text: "", color: null, catId: state.view === "cat" ? state.catId : null,
+              untitled: !!(settings.newNoteUntitled),
               pinned: false, fav: false, freq: settings.freqDefault || "none", remind: false, ftime: null, fdays: [], fmdates: [], deadline: null,
-              notify: settings.defaultNotify || "msg", rev: 0, timer: { running: false, startedAt: null, elapsed: 0, added: false },
-              done: false, doneAt: null, created: t, updated: t, deleted: false };
+              notify: settings.defaultNotify === "msg" ? "popup" : (settings.defaultNotify || "popup"), rev: 0, timer: { running: false, startedAt: null, elapsed: 0, added: false },
+              images: [], tasks: [], done: false, doneAt: null, created: t, updated: t, deleted: false };
   /* 先合并磁盘上的最新内容，避免用旧快照覆盖其它窗口刚写入的备忘 */
   try {
     const latest = await Bridge.load();
@@ -894,8 +1391,9 @@ async function newNote() {
   notes.unshift(n);
   if (state.view === "fav" || state.view === "trash" || state.view === "freq") state.view = "all";
   state.activeId = n.id; state.search = ""; $("#searchInput").value = "";
-  persist(true); renderAll(); $("#edTitle").focus();
-  toast("已新建备忘，输入标题即可开始记录");
+  persist(true); renderAll();
+  if (n.untitled) { focusEditorEnd(); } else { $("#edTitle").focus(); }
+  toast(n.untitled ? "已进入无标题备忘，直接写正文即可" : "已新建备忘，输入标题即可开始记录");
 }
 $("#btnNew").onclick = newNote;
 document.body.addEventListener("click", e => { if (e.target.closest(".js-new")) newNote(); });
@@ -957,20 +1455,22 @@ $("#noteList").addEventListener("contextmenu", e => {
   QW.openMenu(ctxAnchor(e.clientX, e.clientY), items);
 });
 $("#btnRestoreAll").onclick = () => {
-  const k = notes.filter(n => n.deleted).length;
+  const k = notes.filter(n => n.deleted && !n.purged).length;
   notes.forEach(n => { if (n.deleted) { n.deleted = false; n.deletedAt = null; QW.touchNote(n); } });
   persist(true); renderAll(); toast(`已恢复 ${k} 条备忘`);
 };
 $("#btnClearTrash").onclick = () => {
-  const k = notes.filter(n => n.deleted).length;
+  const k = notes.filter(n => n.deleted && !n.purged).length;
   if (!k) { toast("回收站已经是空的"); return; }
   openModal("清空回收站", `<p style="font-size:13px;color:var(--ink-2)"><b style="color:var(--danger)">${k} 条备忘将被永久删除，此操作不可撤销。</b><br>回收站中的内容不会被备份，建议先到「数据 → 立即备份」留存。</p>`, "清空", () => {
-    notes = notes.filter(n => !n.deleted); state.activeId = null; persist(true); renderAll(); toast("回收站已清空");
+    /* 不从数组里删除：打上 purged 标记，加载时被 migrateData 彻底丢弃。
+       直接删条目会被跨窗口保存的「磁盘条目保留」逻辑复活。 */
+    notes.forEach(n => { if (n.deleted && !n.purged) { n.purged = true; n.rev = (n.rev || 0) + 1; } });
+    state.activeId = null; persist(true); renderAll(); toast("回收站已清空");
   });
 };
 
 /* ── 编辑器 ── */
-let editT = null;
 /* 长文本滚动位置记忆：按备忘 id 记住正文滚动位置，切走再回来仍停在原处 */
 const scrollMem = new Map();
 function scrollKey(id) { return "qingji.scroll." + id; }
@@ -992,27 +1492,147 @@ $("#edBody").addEventListener("scroll", () => {
   clearTimeout(scrollT);
   scrollT = setTimeout(() => rememberScroll(id, $("#edBody").scrollTop), 200);
 }, { passive: true });
-/* 粘贴纯文本：从网页等富文本来源粘贴时只保留文字，不带入样式 */
-QW.bindPastePlain($("#edBody"));
+/* 粘贴纯文本 */
 QW.bindPastePlain($("#edTitle"));
-function onEdit() {
+$("#edBody").addEventListener("paste", e => {
+  e.preventDefault();
+  const t = ((e.clipboardData || window.clipboardData).getData("text/plain") || "").replace(/\r/g, "");
+  document.execCommand("insertText", false, t);
+});
+function onEditTitle() {
   const n = noteById(state.activeId); if (!n) return;
-  n.title = $("#edTitle").value; n.text = $("#edBody").value; n.updated = Date.now();
-  n.rev = (n.rev || 0) + 1;                 /* 版本戳递增，用于并发冲突检测 */
+  n.title = $("#edTitle").value; n.updated = Date.now(); n.rev = (n.rev || 0) + 1;
   dirtyNotes.add(n.id);
-  $("#edCount").textContent = `${countText(n.text)} 字`;
-  setSaveState("typing");
-  clearTimeout(editT);
-  editT = setTimeout(() => {
-    persist(true);
-    renderSidebar(); renderList();
-  }, 400);
+  draftDirty = true;          /* 标题同样走手动保存，列表标题在保存后刷新 */
+  setSaveState("draft");
 }
-$("#edTitle").addEventListener("input", onEdit);
-$("#edBody").addEventListener("input", onEdit);
-/* 失焦即落盘，避免关闭窗口时丢内容 */
-$("#edBody").addEventListener("blur", () => { if (editT) { clearTimeout(editT); persist(true); renderSidebar(); renderList(); } });
-$("#edTitle").addEventListener("blur", () => { if (editT) { clearTimeout(editT); persist(true); renderSidebar(); renderList(); } });
+$("#edTitle").addEventListener("input", onEditTitle);
+/* 正文内联编辑器（单个 contenteditable；回车/光标用浏览器原生行为） */
+function afterEdit() { onEditBody(); const ed = edRoot(); if (ed) ed.dataset.sig = serializeEditor(); }
+$("#edBody").addEventListener("input", afterEdit);
+$("#edBody").addEventListener("keydown", onEdKeydown);
+$("#edBody").addEventListener("click", e => {
+  const ck = e.target.closest ? e.target.closest(".ck") : null;
+  if (ck) { e.preventDefault(); toggleTodoLine(ck.closest(".ln")); return; }
+  const imgln = e.target.closest ? e.target.closest(".imgln") : null;
+  if (imgln) {
+    e.preventDefault();
+    const del = e.target.closest(".img-x");
+    if (del) { deleteImageInline(del.getAttribute("data-delimg")); renderList(); }
+    else openImageView(imgln.getAttribute("data-id"));
+  }
+});
+/* ── 编辑器工具栏（v1.4.5-p2）：文本格式 / 备忘属性 / 插入 三组 ──
+   格式命令走 document.execCommand（融入原生撤销/重做）；分点/图片沿用既有插入逻辑；
+   菜单动作完成后把焦点恢复到正文。 */
+function toolbarCmd(cmd) {
+  if (cmd === "todo") { insertTodoAtCaret(); const ed = edRoot(); if (ed) ed.dataset.sig = serializeEditor(); return; }
+  document.execCommand(cmd === "strike" ? "strikeThrough" : cmd, false, null);
+  afterEdit(); syncFmtButtons();
+}
+function toggleQuoteLine() {
+  const line = currentLine();
+  if (!line || line.classList.contains("imgln") || line.classList.contains("todo")) { toast("引用请在普通文本行使用"); return; }
+  const t = lineText(line);
+  const isQ = /^\s*>/.test(t);
+  const nt = isQ ? t.replace(/^(\s*)>\s?/, "$1") : "> " + t.replace(/^\s+/, "");
+  const r = document.createRange(); r.selectNodeContents(line);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  document.execCommand("insertText", false, nt);
+  line.classList.toggle("md-quote", !isQ);
+  afterEdit();
+}
+function insertCodeAround() {
+  const sel = getSelection(); if (!sel.rangeCount) return;
+  const r = sel.getRangeAt(0);
+  if (!r.collapsed) {
+    const tmp = document.createElement("div"); tmp.appendChild(r.extractContents());
+    const wrap = document.createElement("code"); wrap.className = "md-code";
+    wrap.textContent = inlineMd(tmp);
+    r.insertNode(wrap);
+    const s = getSelection(); const rr = document.createRange(); rr.setStartAfter(wrap); rr.collapse(true);
+    s.removeAllRanges(); s.addRange(rr);
+    afterEdit(); return;
+  }
+  const b1 = document.createTextNode("`"), b2 = document.createTextNode("`");
+  r.insertNode(b2); r.insertNode(b1);
+  const rr = document.createRange(); rr.setStartAfter(b1); rr.collapse(true);
+  sel.removeAllRanges(); sel.addRange(rr);
+  afterEdit();
+}
+function clearFormatSel() {
+  const sel = getSelection();
+  const r0 = sel.rangeCount ? sel.getRangeAt(0) : null;
+  if (r0 && !r0.collapsed && edRoot().contains(r0.startContainer)) { document.execCommand("removeFormat"); afterEdit(); syncFmtButtons(); return; }
+  const line = currentLine(); if (!line || line.classList.contains("imgln")) return;
+  const r = document.createRange();
+  const ck = line.querySelector(".ck");
+  if (ck) { r.setStartAfter(ck); r.setEnd(line, line.childNodes.length); } else r.selectNodeContents(line);
+  sel.removeAllRanges(); sel.addRange(r);
+  document.execCommand("removeFormat");
+  afterEdit(); syncFmtButtons();
+}
+function insertLink() {
+  const n = noteById(state.activeId); if (!n) return;
+  openModal("插入链接", `<div class="rem-field"><label>显示文字</label><input id="lnkText" maxlength="80" placeholder="链接文字"></div>
+    <div class="rem-field" style="margin-top:10px"><label>网址</label><input id="lnkUrl" maxlength="300" placeholder="https://…"></div>`, null, null, { customBind: true, after: () => {
+      const t = $("#lnkText"), u = $("#lnkUrl");
+      if (t) t.focus();
+      const apply = () => {
+        const txt = (t ? t.value : "").trim() || (u ? u.value : "").trim();
+        const url = (u ? u.value : "").trim();
+        if (!txt || !url) { toast("请填写显示文字与网址", "err"); return; }
+        closeModal();
+        edRoot().focus(); restoreSel();
+        insertMarkdownAtCaret(`[${txt}](${url})`);
+        toast("链接已插入");
+      };
+      if (t) t.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); if (u) u.focus(); } };
+      if (u) u.onkeydown = ev => { if (ev.key === "Enter") { ev.preventDefault(); apply(); } };
+      const ok = $("#modalOk"); if (ok) ok.onclick = apply;
+    } });
+}
+function insertMarkdownAtCaret(md) {
+  const sel = getSelection();
+  let r = null;
+  if (sel.rangeCount) { const c = sel.getRangeAt(0); if (edRoot().contains(c.startContainer)) r = c; }
+  if (!r) { restoreSel(); if (sel.rangeCount) { const c = sel.getRangeAt(0); if (edRoot().contains(c.startContainer)) r = c; } }
+  if (!r) return;
+  if (!r.collapsed) r.deleteContents();
+  const frag = parseInline(md);
+  const lastNode = frag.lastChild;
+  r.insertNode(frag);
+  if (lastNode) { const rr = document.createRange(); rr.setStartAfter(lastNode); rr.collapse(true); sel.removeAllRanges(); sel.addRange(rr); }
+  afterEdit();
+}
+$("#btnFmtMore").addEventListener("mousedown", e => e.preventDefault());
+$("#btnFmtMore").onclick = e => { e.stopPropagation(); QW.openMenu(e.currentTarget, [
+  { key: "strike", label: '<i class="ic ic-format-strike"></i>删除线', run: () => { edRoot().focus(); restoreSel(); document.execCommand("strikeThrough"); afterEdit(); syncFmtButtons(); } },
+  { key: "quote", label: '<i class="ic ic-format-quote"></i>引用', run: () => { edRoot().focus(); restoreSel(); toggleQuoteLine(); } },
+  { key: "code", label: '<i class="ic ic-format-code"></i>行内代码', run: () => { edRoot().focus(); restoreSel(); insertCodeAround(); } },
+  { key: "clear", label: '<i class="ic ic-format-clear"></i>清除格式', run: () => { edRoot().focus(); restoreSel(); clearFormatSel(); } }
+]); };
+$$("#edToolbar [data-cmd]").forEach(b => {
+  b.addEventListener("mousedown", e => e.preventDefault()); /* 焦点不离开正文，命令才作用于当前选区 */
+  b.addEventListener("click", () => toolbarCmd(b.dataset.cmd));
+});
+$("#btnInsert").addEventListener("mousedown", e => e.preventDefault());
+$("#btnInsert").onclick = e => { e.stopPropagation(); QW.openMenu(e.currentTarget, [
+  { key: "img", label: '<i class="ic ic-image"></i>图片', run: () => { addImagesAtCaret(); } },
+  { key: "link", label: '<i class="ic ic-link"></i>链接', run: () => { edRoot().focus(); restoreSel(); insertLink(); } }
+]); };
+/* Ctrl + 鼠标滚轮：界面缩放（与设置里的「− 100% ＋」一致，每档 5%，范围 90–130） */
+addEventListener("wheel", e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const cur = settings.uiScale || 100;
+  const v = Math.max(90, Math.min(130, cur + (e.deltaY < 0 ? 5 : -5)));
+  if (v === cur) return;
+  settings.uiScale = v; applySettings(); persistSettings(true);
+  const z = $("#setZoomV"); if (z) z.textContent = v + "%";
+  const mn = $("#zoomMinus"), mp = $("#zoomPlus");
+  if (mn) mn.disabled = v <= 90; if (mp) mp.disabled = v >= 130;
+}, { passive: false });
 $("#saveRetry").onclick = () => { persist(true); toast("正在重新保存…"); };
 $("#saveCopy").onclick = async () => {
   const n = noteById(state.activeId); if (!n) return;
@@ -1035,6 +1655,19 @@ $("#btnTrash").onclick = () => {
 /* ── 设置面板（左导航 + 右内容） ── */
 const SET_TABS = [["general", "通用"], ["float", "浮窗 / 钉屏"], ["data", "数据"], ["cloud", "云存储"], ["about", "关于"]];
 let setTab = "general";
+let themePreview = null;   /* 主题卡片点击后的预览值；「应用主题」前不写配置 */
+function themeCardsHtml() {
+  return QD.THEMES.map(t => `
+    <button type="button" class="theme-card" data-tid="${t.id}" role="radio"
+            aria-checked="${(themePreview ?? settings.theme) === t.id}" tabindex="0">
+      <span class="tc-swatches">${t.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span>
+      <span class="tc-name">${t.name}${(themePreview ?? settings.theme) === t.id ? '<i class="ic ic-checkbox-checked tc-on"></i>' : ""}</span>
+    </button>`).join("");
+}
+function refreshThemeCards() {
+  const box = $("#themeCards"); if (box) box.innerHTML = themeCardsHtml();
+  const btn = $("#btnThemeApply"); if (btn) btn.disabled = !themePreview;
+}
 function settingsHtml() {
   return `<div class="settings-nav">${SET_TABS.map(([v, l]) => `<button data-stab="${v}" class="${setTab === v ? "on" : ""}">${l}</button>`).join("")}</div>
     <div class="settings-body" id="settingsBody">${setTabHtml()}</div>`;
@@ -1045,21 +1678,22 @@ function setTabHtml() {
   const TIP_SIDEW = "可填 190–260px；留空表示随窗口宽度自动计算。";
   const TIP_LISTW = "可填 230–360px；留空表示随窗口自动。也可直接拖拽两栏之间的分隔线调整。";
   const TIP_DENSITY = "标准：标题 + 一行正文摘要 + 一条关键状态。紧凑：只显示标题与必要状态。";
-  const numStyle = "width:78px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg-app);color:var(--ink)";
   return `
-  <p class="set-note" style="margin-bottom:10px">本页所有设置<b>即时生效</b>，无需保存；改动会立即写入本机配置文件。</p>
-  <div class="set-row"><span>主题</span>
-    <div class="set-ctrl"><select id="setTheme"><option value="auto" ${settings.theme === "auto" ? "selected" : ""}>跟随系统</option>
-      <option value="light" ${settings.theme === "light" ? "selected" : ""}>浅色</option>
-      <option value="dark" ${settings.theme === "dark" ? "selected" : ""}>深色</option></select></div></div>
+  <p class="set-note">本页所有设置<b>即时生效</b>，无需保存；改动会立即写入本机配置文件。</p>
+  <div class="set-theme-block">
+    <div class="set-theme-head">主题<small>点击卡片先预览，「应用主题」后对全部窗口生效</small></div>
+    <div class="theme-cards" id="themeCards" role="radiogroup" aria-label="主题选择">${themeCardsHtml()}</div>
+    <div class="theme-acts">
+      <button class="btn-mini" id="btnThemeApply" ${themePreview ? "" : "disabled"}>应用主题</button>
+      <button class="btn-mini" id="btnThemeReset">恢复默认（跟随系统）</button>
+    </div>
+  </div>
   <div class="set-row"><span>界面缩放</span>
     <div class="set-ctrl"><span class="zoom-step"><button id="zoomMinus" type="button" aria-label="缩小">−</button><b class="mono" id="setZoomV"></b><button id="zoomPlus" type="button" aria-label="放大">＋</button></span></div></div>
-  <div class="set-row"><span>恢复默认布局<span class="set-q" data-tip="${esc(TIP_RESET)}" tabindex="0" aria-label="默认布局说明">?</span></span>
-    <div class="set-ctrl"><button class="btn-mini" id="btnResetLayout">恢复默认</button></div></div>
   <div class="set-row"><span>侧栏宽度<span class="set-q" data-tip="${esc(TIP_SIDEW)}" tabindex="0" aria-label="侧栏宽度说明">?</span></span>
-    <div class="set-ctrl"><span class="set-range"><input id="setSideW" type="number" min="190" max="260" step="2" placeholder="自动" style="${numStyle}" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div></div>
+    <div class="set-ctrl"><span class="set-range"><input id="setSideW" class="set-num" type="number" min="190" max="260" step="2" placeholder="自动" value="${settings.sideW ?? ""}"><b class="mono">px</b></span></div></div>
   <div class="set-row"><span>列表宽度<span class="set-q" data-tip="${esc(TIP_LISTW)}" tabindex="0" aria-label="列表宽度说明">?</span></span>
-    <div class="set-ctrl"><span class="set-range"><input id="setListW" type="number" min="230" max="360" step="2" placeholder="自动" style="${numStyle}" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div></div>
+    <div class="set-ctrl"><span class="set-range"><input id="setListW" class="set-num" type="number" min="230" max="360" step="2" placeholder="自动" value="${settings.listW ?? ""}"><b class="mono">px</b></span></div></div>
   <div class="set-row"><span>主界面「关闭」按钮的行为</span>
     <div class="set-ctrl"><select id="setClose"><option value="tray" ${settings.closeToTray ? "selected" : ""}>关闭到托盘</option>
       <option value="quit" ${!settings.closeToTray ? "selected" : ""}>直接退出程序</option></select></div></div>
@@ -1069,7 +1703,7 @@ function setTabHtml() {
   <div class="set-row"><span>新建备忘默认频次</span>
     <div class="set-ctrl"><select id="setFreq">${FREQ_OPTS.map(([v, l]) => `<option value="${v}" ${settings.freqDefault === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
   <div class="set-row"><span>默认提醒方式</span>
-    <div class="set-ctrl"><select id="setNotify">${QW.NOTIFY_MODES.map(([v, l]) => `<option value="${v}" ${(settings.defaultNotify || "msg") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
+    <div class="set-ctrl"><select id="setNotify">${QW.NOTIFY_MODES.map(([v, l]) => `<option value="${v}" ${(settings.defaultNotify === "msg" ? "popup" : (settings.defaultNotify || "popup")) === v ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
   <div class="set-row"><span>侧栏默认收起</span>
     <div class="set-ctrl"><span class="set-value" id="valSide">—</span>
     <label class="switch"><input type="checkbox" id="setSide" ${settings.sidebarCollapsed ? "checked" : ""}><i></i></label></div></div>
@@ -1078,7 +1712,15 @@ function setTabHtml() {
     <label class="switch"><input type="checkbox" id="setClock" ${settings.workClock && settings.workClock.enabled ? "checked" : ""}><i></i></label></div></div>
   <div class="set-row"><span>列表显示方式<span class="set-q" data-tip="${esc(TIP_DENSITY)}" tabindex="0" aria-label="显示方式说明">?</span></span>
     <div class="set-ctrl"><select id="setDensity"><option value="standard" ${(settings.listDensity || "standard") === "standard" ? "selected" : ""}>标准</option>
-      <option value="compact" ${settings.listDensity === "compact" ? "selected" : ""}>紧凑</option></select></div></div>`;
+      <option value="compact" ${settings.listDensity === "compact" ? "selected" : ""}>紧凑</option></select></div></div>
+  <div class="set-row"><span>备忘图片保存方式<span class="set-q" data-tip="保存到数据：图片内联进备忘，可随备份 / 云存储同步到其它设备（会自动压缩超大图）。仅保存本机路径：只记本机文件位置，不占备份空间，但换设备或原文件移动后无法显示。首次添加图片时会询问一次。" tabindex="0" aria-label="图片保存方式说明">?</span></span>
+    <div class="set-ctrl"><select id="setImgStore">
+      <option value="" disabled ${settings.imageStorage ? "" : "selected"}>首次添加图片时询问</option>
+      <option value="embed" ${settings.imageStorage === "embed" ? "selected" : ""}>保存到数据（可跨设备）</option>
+      <option value="path" ${settings.imageStorage === "path" ? "selected" : ""}>仅保存本机路径（单设备）</option></select></div></div>
+  <div class="set-row"><span>新建备忘用无标题模式<span class="set-q" data-tip="开启后新建的备忘不带标题；列表与悬浮窗/钉屏等便捷界面直接以小字显示正文。" tabindex="0" aria-label="无标题模式说明">?</span></span>
+    <div class="set-ctrl"><label class="switch"><input type="checkbox" id="setUntitled" ${settings.newNoteUntitled ? "checked" : ""}><i></i></label></div></div>
+  <div class="set-actions set-actions-global"><button class="btn-mini" id="btnResetLayout">恢复默认布局</button><span class="set-q" data-tip="${esc(TIP_RESET)}" tabindex="0" aria-label="默认布局说明">?</span></div>`;
   }
   if (setTab === "float") return `
   <div class="set-row"><span>允许使用悬浮窗</span>
@@ -1098,7 +1740,7 @@ function setTabHtml() {
   if (setTab === "data") return `
   <div class="set-sec">数据文件</div>
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
-  <p class="set-note" style="margin-top:8px">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
+  <p class="set-note">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
   <div class="set-actions">
     <button class="btn-mini" id="btnRestoreBackup"><i class="ic ic-import"></i> 读取备份<span class="set-q" data-tip="选文件夹 → 列出该文件夹里的历史备份 → 选一份恢复，会覆盖当前内容" tabindex="0" aria-label="读取备份说明">?</span></button>
     <button class="btn-mini" id="btnBackupNow"><i class="ic ic-backup"></i> 立即备份<span class="set-q" data-tip="把备忘数据与配置各存一份带时间戳的 JSON，存到你选的文件夹" tabindex="0" aria-label="立即备份说明">?</span></button>
@@ -1107,7 +1749,7 @@ function setTabHtml() {
   if (setTab === "cloud") {
   const cloudOn = !!cloudCfg.enabled;
   const secretTip = "登录 QQ 邮箱网页版开启 IMAP 并生成「授权码」（设置→账号与安全→安全设置→POP3/IMAP/SMTP/Exchange/CardDAV→服务生成授权码）";
-  const whenTip = "已启用云存储后，轻记会在打开软件时取回较新的内容、在关闭软件时把本次改动传上云端；两端在同一时段都改过数据时按记录逐条合并，不会互相覆盖。";
+  const whenTip = "已启用云存储后，轻记会在打开软件时取回较新的内容；运行期间有改动则每 30 分钟后台自动上传一次，并在关闭时补同步未上传的改动（若本次没有改动则关闭时不同步、退出无延迟）。两端同一时段都改过数据时按记录逐条合并，不会互相覆盖。";
   return `
   <div class="set-row"><span>启用云存储<small>用你的 QQ 邮箱当云盘，数据只存在你的邮箱里</small></span>
     <div class="set-ctrl"><span class="set-value" id="valCloud">—</span>
@@ -1119,13 +1761,13 @@ function setTabHtml() {
     <div class="set-ctrl"><input id="cloudSecret" class="cloud-in" type="password" placeholder=""></div></div>
   <div class="set-row"><span>云端文件夹<span class="cloud-q" data-tip="邮箱里专门存放同步封包的文件夹，不存在时首次同步会自动创建" tabindex="0" aria-label="云端文件夹说明">?</span></span>
     <div class="set-ctrl"><input id="cloudFolder" class="cloud-in" placeholder="${esc(cloudCfg.folder || "轻记云存储")}" value="${esc(cloudCfg.folder || "")}"></div></div>
-  <div class="set-row"><span>自动同步<span class="cloud-q" data-tip="${esc(whenTip)}" tabindex="0" aria-label="自动同步说明">?</span><small>打开软件时 + 关闭软件时</small></span></div>
+  <div class="set-row"><span>自动同步<span class="cloud-q" data-tip="${esc(whenTip)}" tabindex="0" aria-label="自动同步说明">?</span><small>打开时 · 每 30 分钟 · 关闭时有改动才同步</small></span></div>
   <div class="set-actions">
     <button class="btn-mini" id="btnCloudTest">测试连接</button>
     <button class="btn-mini" id="btnCloudSave">保存配置</button>
     <button class="btn-mini" id="btnCloudSync">立即同步</button>
   </div>
-  <p class="set-note" id="cloudStatus" style="margin-top:8px">${cloudStatusText(cloudCfg)}</p>
+  <p class="set-note" id="cloudStatus">${cloudStatusText(cloudCfg)}</p>
   <div class="set-actions">
     <button class="btn-mini" id="btnCloudUp" title="忽略合并结果，把本地数据强制上传覆盖云端">本地上传云端</button>
     <button class="btn-mini" id="btnCloudDown" title="忽略合并结果，把云端数据强制恢复到本地（会覆盖本地）">云端恢复到本地</button>
@@ -1155,7 +1797,7 @@ function setTabHtml() {
       <div class="upd-note" id="updNote" hidden></div>
     </div>
 
-    <div class="set-row" style="margin-top:10px"><span>启动时自动检查更新<span class="set-q" data-tip="每次打开软件后台静默比对 GitHub 上的最新版本，发现新版本才提示一次；关闭后只在手动「检测更新」时检查" tabindex="0" aria-label="自动检查更新说明">?</span></span>
+    <div class="set-row"><span>启动时自动检查更新<span class="set-q" data-tip="每次打开软件后台静默比对 GitHub 上的最新版本，发现新版本才提示一次；关闭后只在手动「检测更新」时检查" tabindex="0" aria-label="自动检查更新说明">?</span></span>
       <div class="set-ctrl"><label class="switch"><input type="checkbox" id="setAutoUpdate" ${(settings.autoUpdateCheck !== false) ? "checked" : ""}><i></i></label></div></div>
   </div>`;
 }
@@ -1483,7 +2125,34 @@ function bindTips() {
 
 function bindTab() {
   bindTips();
-  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };  on("#setTheme", "change", e => { settings.theme = e.target.value; persistSettings(true); applySettings(); });
+  const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
+  /* 主题卡片：点击预览（不落盘），「应用主题」确认，「恢复默认」回跟随系统 */
+  $$("#themeCards .theme-card").forEach(card => {
+    const pick = () => {
+      const id = card.dataset.tid;
+      if (id === themePreview) return;
+      themePreview = id;
+      document.documentElement.dataset.theme = id;   /* 仅主界面预览，不写配置 */
+      refreshThemeCards();
+    };
+    card.addEventListener("click", pick);
+    card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+  });
+  on("#btnThemeApply", "click", () => {
+    if (!themePreview) return;
+    settings.theme = themePreview;
+    persistSettings(true);        /* config-changed → 悬浮窗 / 钉屏 / 计时窗同步换肤 */
+    applySettings();
+    themePreview = null;
+    refreshThemeCards();
+    toast("主题已应用：全部窗口同步更新");
+  });
+  on("#btnThemeReset", "click", () => {
+    settings.theme = "auto"; themePreview = null;
+    persistSettings(true); applySettings();
+    refreshThemeCards();
+    toast("主题已恢复为跟随系统");
+  });
   const zoomSet = v => {
     settings.uiScale = Math.max(90, Math.min(130, v));
     const b = $("#setZoomV"); if (b) b.textContent = settings.uiScale + "%";
@@ -1504,6 +2173,8 @@ function bindTab() {
   });
   on("#setPanelMonitor", "change", e => { settings.panelMonitor = e.target.value; persistSettings(true); toast("悬浮窗位置策略已更新"); });
   on("#setDensity", "change", e => { settings.listDensity = e.target.value; persistSettings(true); renderList(); toast(e.target.value === "compact" ? "列表已切换为紧凑模式" : "列表已切换为标准模式"); });
+  on("#setImgStore", "change", e => { settings.imageStorage = e.target.value || null; persistSettings(true); toast(e.target.value === "path" ? "新加入的图片将仅保存本机路径（换设备不显示）" : e.target.value === "embed" ? "新加入的图片将保存到数据，可跨设备同步" : "将在下次添加图片时询问"); });
+  on("#setUntitled", "change", e => { settings.newNoteUntitled = e.target.checked; persistSettings(true); toast(e.target.checked ? "新建备忘将使用无标题模式" : "新建备忘恢复显示标题"); });
   on("#setStickDisplay", "change", e => {
     settings.stick.displayMode = e.target.value;
     persistSettings(true);
@@ -1754,14 +2425,13 @@ function pickPending() {
     renderAll();
     requestAnimationFrame(() => {
       if (focusTitle) { const t = $("#edTitle"); t.focus(); t.select(); }
-      else $("#edBody").focus();
+      else focusEditorEnd();
     });
   }
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    /* 窗口即将隐藏：先把未保存的内容落盘，避免隐藏后丢字 */
-    if (editT) { clearTimeout(editT); persist(true); }
+    /* 手动保存模式：隐藏不自动落盘；重载/合并逻辑会保留 dirtyNotes 里的本地草稿 */
     return;
   }
   pickPending(); renderAll();

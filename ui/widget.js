@@ -136,7 +136,9 @@
     arr = arr.slice(0, 60);
     target.innerHTML = arr.map(n => {
       const done = effectiveDone(n);
-      const sum = compact ? "" : summaryOf(n);
+      const unt = !!n.untitled;
+      const bodyTxt = summaryOf(n);
+      const sum = compact ? "" : bodyTxt;
       const meta = metaLine(n, cats, compact);
       /* 置顶：标题最前的红色描边标签（与主界面一致，不再用图钉图标） */
       const pinTag = n.pinned ? '<span class="pl-pin">置顶</span>' : "";
@@ -149,8 +151,8 @@
         ${doneBox(n, ctx)}
         <span class="pl-bar"></span>
         <div class="pl-m">
-          <div class="pl-t">${pinTag}<span class="pl-tt">${esc(n.title) || "（无标题）"}</span>${marks}</div>
-          ${sum ? `<div class="pl-d">${esc(sum)}</div>` : ""}
+          <div class="pl-t">${pinTag}<span class="pl-tt${unt ? " pl-unt" : ""}">${ unt ? (esc(bodyTxt) || "（无内容）") : (esc(n.title) || "（无标题）") }</span>${marks}</div>
+          ${ (sum && !unt) ? `<div class="pl-d">${esc(sum)}</div>` : "" }
           ${(meta.text || showCat) ? `<div class="pl-x ${meta.cls}">${meta.text ? esc(meta.text) : ""}${showCat ? `<span class="pl-cat">${esc(catLabel)}</span>` : ""}</div>` : ""}
           ${n.timer && n.timer.added ? `<div class="pl-timer">${timerControls(n)}</div>` : ""}
         </div>
@@ -161,14 +163,36 @@
     target.innerHTML = `<div class="rh"><button class="back" data-back="1"><i class="ic ic-side-collapse"></i> 返回</button>
       <div class="rt">${esc(n.title) || "（无标题）"}</div>${doneBox(n, "read")}</div>
       <div class="rtime">${fmtTime(n.updated)} · ${n.catId ? esc(catName(cats, n.catId)) : "未分类"}${isRepeating(n.freq) ? ' · <i class="ic ic-nav-repeat"></i> ' + freqSummary(n) : (n.deadline ? " · 截止 " + fmtDeadline(new Date(n.deadline).getTime()) : "")}</div>
-      <div class="rtext">${esc(n.text) || "（空白备忘）"}</div>
+      <div class="rtext">${readHtml(n.text) || "（空白备忘）"}</div>
       <p style="margin-top:12px"><button class="btn-mini" data-editmain="1">在主界面编辑 <i class="ic ic-logo"></i></button></p>`;
+  }
+  /* 阅读视图：内联分点 ☐/☑、图片占位、行内 Markdown（加粗/斜体/删除线/下划线/行内代码/链接） */
+  function readMd(s) {
+    return s
+      .replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/~~([^~]+)~~/g, "<s>$1</s>")
+      .replace(/&lt;u&gt;([\s\S]+?)&lt;\/u&gt;/g, "<u>$1</u>")
+      .replace(/`([^`]+)`/g, '<code class="r-code">$1</code>')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span class="r-link" title="$2">$1</span>');
+  }
+  function readHtml(text) {
+    return String(text || "").split("\n").map(line => {
+      if (/^\s*\[\[img:[^\]]+\]\]\s*$/.test(line)) return `<span class="r-img">🖼 图片</span>`;
+      let l = line.replace(/^(\s*)([-*])\s+\[([ xX])\]\s?/, (m, a, b, chk) => a + (chk === " " ? "☐ " : "☑ "));
+      const isQ = /^&gt;|^>/.test(l);
+      if (/^>/.test(l)) l = l.replace(/^&gt;|^>\s?/, "");
+      const wasQ = /^\s*>/.test(line);
+      l = readMd(esc(l));
+      return (wasQ ? `<span class="r-quote">` : "") + l + (wasQ ? `</span>` : "");
+    }).join("<br>");
   }
   /* 速记 */
   function quickNote(text) {
     const t = Date.now(), d = new Date(t), p = x => String(x).padStart(2, "0");
     return { id: uid(), title: `速记 ${p(d.getHours())}:${p(d.getMinutes())}`, text: text.slice(0, 4000), color: null, catId: null,
-      pinned: false, fav: false, freq: "none", done: false, doneAt: null, created: t, updated: t, deleted: false, rev: 0, notify: "msg", timer: { running: false, startedAt: null, elapsed: 0, added: false } };
+      pinned: false, fav: false, freq: "none", done: false, doneAt: null, created: t, updated: t, deleted: false, rev: 0, notify: "popup", timer: { running: false, startedAt: null, elapsed: 0, added: false } };
   }
 
   /* ── 班次倒计时（主界面 / 悬浮窗 / 钉屏共用） ── */
@@ -353,7 +377,10 @@
   /* 正文摘要：取第一段的第一句有效文本，去掉 Markdown 标记与多余空白；
      约 24 个中文字符后省略（更窄时由 CSS 省略号接管） */
   function summaryOf(n, limit) {
-    const raw = String((n && n.text) || "");
+    const raw = String((n && n.text) || "")
+      .replace(/\[\[img:[^\]]*\]\]/g, " ")
+      .replace(/<\/?u>/gi, " ")
+      .replace(/^(\s*)[-*]\s+\[[ xX]\]\s?/gm, "$1");
     if (!raw.trim()) return "";
     const firstBlock = raw.split(/\n\s*\n/).map(b => b.trim()).find(Boolean) || "";
     let s = firstBlock
@@ -559,7 +586,8 @@
     });
   }
   /* ── 提醒：到点检测 + 弹框/界面提醒 ── */
-  const NOTIFY_MODES = [["msg", "消息提示"], ["toast", "系统弹框"], ["popup", "界面提醒"]];
+  /* 两种提醒方式：popup=消息提示（前台弹卡片/后台任务栏闪烁，置首）、toast=系统弹框（Windows 通知中心） */
+  const NOTIFY_MODES = [["popup", "消息提示"], ["toast", "系统弹框"]];
   function dueReminders(notes, now) {
     const t = now || Date.now();
     const out = [];
@@ -638,7 +666,7 @@
       });
     }
     ov.querySelector(".qw-remind-title").textContent = "⏰ 到点提醒 · " + (note.title || "（无标题）");
-    ov.querySelector(".qw-remind-body").textContent = (note.text || "").slice(0, 120) || "到点了";
+    ov.querySelector(".qw-remind-body").textContent = ((note.text || "").replace(/\[\[img:[^\]]*\]\]/g, "［图片］").replace(/^\s*[-*]\s+\[[ xX]\]\s?/gm, "").trim()).slice(0, 120) || "到点了";
     ov.classList.add("show");
   }
   /* 到点监控：任意窗口都可运行；按「提醒实例」去重，支持补发与失败诊断 */
@@ -655,7 +683,7 @@
           /* 去重键 = 备忘 id + 本次发生时刻，同一条的下一个实例不会被误抑制 */
           const key = d.n.id + "@" + Number(d.at || 0);
           if (fired[key]) continue;
-          const style = d.n.notify || "msg";
+          const style = d.n.notify || "popup";
           if (!api.canShow(style)) continue;
           fired[key] = Date.now();
           dirty = true;
@@ -781,6 +809,13 @@
     }, true);
   }
 
+  /* 备忘整体完成态 → 同步正文内联分点（`- [ ]`/`- [x]`）的勾选，保持双向一致 */
+  function applyDoneToText(n) {
+    if (!n || !n.text || !/^\s*[-*]\s+\[[ xX]\]/m.test(n.text)) return n;
+    n.text = n.text.replace(/^(\s*)([-*])\s+\[[ xX]\]/gm, (m, a, b) => a + b + (n.done ? " [x]" : " [ ]"));
+    return n;
+  }
+
   window.QW = {
     isRepeating, timeOf, matchDay, nextOccurrence, currentOccurrence, resetMinsOf, todayOccurrence, overdueText, nextDue, fmtDue, fmtDeadline,
     effectiveDone, dueAt, freqSummary, freqLabelShort, remindOn, FREQ_LABEL, WD,
@@ -788,7 +823,7 @@
     summaryOf, metaLine, fmtAgo, openMenu, touchNote, bumpRev,
     workClockInfo, mountWorkClock,
     timerOf, timerRunning, fmtElapsed, timerChip, timerControls, startTimerFloat, endTimerFloat, confirmAsk, timerAction, reloadFromDisk, refreshTimerChips,
-    NOTIFY_MODES, dueReminders, previousOccurrence, toastMsg, showReminderPopup, startReminderWatcher,
+    NOTIFY_MODES, dueReminders, previousOccurrence, toastMsg, showReminderPopup, startReminderWatcher, applyDoneToText,
     enableAltDrag, bindQuickSave, bindPastePlain, applyResolved
   };
 })();

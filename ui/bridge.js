@@ -206,6 +206,21 @@
       T.event.listen("cloud-status", e => { try { cb(typeof e.payload === "string" ? JSON.parse(e.payload) : e.payload); } catch {} });
     }
   }
+  /* ── 备忘图片 ── */
+  /* 「仅保存本机路径」模式：渲染时按绝对路径读回本机图片，转成 data:URL 显示 */
+  async function readImage(path) {
+    if (hasTauri()) { try { return await T.core.invoke("read_image_b64", { path }); } catch { return ""; } }
+    return "";
+  }
+  /* 「仅保存本机路径」模式：用系统文件框多选图片，返回绝对路径数组 */
+  async function pickImages() {
+    if (!hasTauri()) return [];
+    const opt = { multiple: true, title: "选择图片", filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] };
+    try {
+      if (T.dialog && T.dialog.open) return (await T.dialog.open(opt)) || [];
+      return (await T.core.invoke("plugin:dialog|open", { options: opt })) || [];
+    } catch { return []; }
+  }
   async function showMain() {
     if (hasTauri()) { await T.core.invoke("show_main"); return; }
     localStorage.setItem("qingji.openPending", "1"); /* 调试回退：主标签页自行拾取 */
@@ -223,5 +238,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, onReminderFire, onCloudStatus, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, onReminderFire, onCloudStatus, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup, readImage, pickImages };
 })();

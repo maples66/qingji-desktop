@@ -31,12 +31,17 @@ html,body{background:transparent}
 /* 悬浮窗卡片列表：分割线左右各内缩 16px */
 .plist{list-style:none;display:flex;flex-direction:column;gap:0;max-height:230px;overflow:auto}
 .pitem{position:relative;border:0;border-radius:0;padding:13px 9px;cursor:pointer;background:transparent;display:flex;gap:8px;align-items:flex-start}
-.pitem::after{content:"";position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid #EFEFEF}
+.pitem::after{content:"";position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid var(--line)}
 .pitem:last-child::after{display:none}
 .pitem:hover{background:var(--bg-hover)}
 .pi-main{flex:1;min-width:0}
 .pi-t{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);display:flex;align-items:center;gap:6px}
 .pi-tt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi-tt.pi-unt{font-weight:400;font-size:13px;color:var(--ink-2)}
+/* 阅读视图里的行内 Markdown */
+.r-quote{color:var(--ink-2);border-left:3px solid var(--accent);padding-left:8px}
+.r-code{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;background:var(--bg-badge);border-radius:4px;padding:0 5px}
+.r-link{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
 .pi-t .ic{flex:none;width:12px;height:12px}
 .pi-d{font-size:12px;color:var(--ink-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pempty{font-size:12px;color:var(--ink-3);padding:14px 4px;text-align:center}
@@ -69,13 +74,14 @@ html,body{background:transparent}
 
 /* ── 列表项（面板/便签共用）：加大留白 + 分割线左右内缩 16px ── */
 .pl{position:relative;padding:16px 10px;border-radius:var(--radius-sm);cursor:pointer;border:0;display:flex;gap:9px;align-items:flex-start;transition:background var(--t-fast)}
-.pl::after{content:"";position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid #EFEFEF}
+.pl::after{content:"";position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid var(--line)}
 .pl:last-child::after{display:none}
 .pl:hover{background:var(--bg-hover)}
 .pl-bar{display:none}                    /* 去除彩色竖线 */
 .pl-m{min-width:0;flex:1}
 .pl-t{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);display:flex;align-items:center;gap:6px}
 .pl-tt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-tt.pl-unt{font-weight:400;font-size:13px;color:var(--ink-2)}
 .pl-t .ic{flex:none}
 .pl-t .tm-ctl{margin-left:auto}
 /* 置顶：标题最前的红色描边标签（与主界面一致） */
@@ -105,7 +111,7 @@ html,body{background:transparent}
 /* ── 完成方框（图标随 currentColor，勾选才用强调色） ── */
 .done-box{flex:none;width:18px;height:18px;margin-top:1px;background:transparent;border:0;padding:0;color:var(--ink-2);display:grid;place-items:center;transition:.12s}
 .done-box .ic{width:18px;height:18px}
-.done-box:hover{color:#4A463F}
+.done-box:hover{color:var(--ink-2)}
 .done-box.checked{color:var(--accent)}
 .rh .done-box{margin-left:6px;align-self:center}
 .pitem.is-done{opacity:.5}
@@ -145,7 +151,7 @@ html,body{background:transparent}
 .op-presets{display:flex;gap:6px;margin-top:8px}
 .op-p{flex:1;padding:5px 0;font-size:12px;color:var(--ink-2);border:1px solid var(--line);border-radius:var(--radius-sm);background:transparent}
 .op-p:hover{border-color:var(--line-2);color:var(--ink)}
-.op-p.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.op-p.on{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
 .op-pop input[type=range]{width:100%;margin-top:8px;accent-color:var(--accent)}
 .op-tip{margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink-3)}
 .s-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;
