@@ -763,7 +763,7 @@ function renderEditor() {
        导致自动保存后再按 Ctrl+Z / Ctrl+Y 无法撤销或重做 */
     if ($("#edTitle").value !== (n.title || "")) $("#edTitle").value = n.title || "";
     if (($("#edBody").dataset.sig || "") !== (n.text || "")) { setEditorBody(n.text); $("#edBody").dataset.sig = n.text || ""; }
-    $("#edTime").innerHTML = `更新于 <span class="nw">${fmtFull(n.updated)}</span> · 创建于 <span class="nw">${fmtFull(n.created)}</span>`;
+    $("#edTime").innerHTML = `更新 <span class="nw">${fmtFull(n.updated)}</span> · 创建 <span class="nw">${fmtFull(n.created)}</span>`;
     restoreScroll(n.id);
   }
   const done = isDone(n);
@@ -776,6 +776,8 @@ function renderEditor() {
   $("#btnTrash").title = n.deleted ? "从回收站恢复" : "移到回收站";
   const nm = (QW.NOTIFY_MODES.find(x => x[0] === (n.notify || "popup")) || [])[1] || "消息提示";
   $("#btnReminder").title = QW.remindOn(n) ? `提醒（${nm}）` : "提醒已关闭：点击开启";
+  $("#btnReminder").classList.toggle("on", QW.remindOn(n));
+  $("#btnFreq").classList.toggle("on", QW.isRepeating(n.freq));
   $("#freqHint").textContent = QW.freqLabelShort(n);
   $("#reminderHint").textContent = !QW.remindOn(n) ? "关闭"
     : (QW.isRepeating(n.freq)

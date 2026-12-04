@@ -88,6 +88,9 @@
         <p>选择一条备忘，或 <button class="btn-mini js-new">新建备忘</button></p>
       </div>
       <div class="editor" id="editor" hidden>
+        <!-- ① 标题区：最强视觉层级 -->
+        <input id="edTitle" class="ed-title" placeholder="备忘标题" autocomplete="off">
+        <!-- ② 弱化元信息区：更新/创建合并为一行次级文字；右侧为可执行操作（置顶/收藏/删除） -->
         <div class="ed-meta">
           <span id="edTime"></span>
           <span class="ed-tools">
@@ -96,8 +99,8 @@
             <button id="btnTrash" class="ed-tool ed-tool-danger" title="移到回收站" aria-label="移到回收站"><i class="ic ic-trash"></i></button>
           </span>
         </div>
-        <input id="edTitle" class="ed-title" placeholder="备忘标题" autocomplete="off">
-        <div class="ed-toolbar" id="edToolbar" role="toolbar" aria-label="编辑工具">
+        <!-- ③ 文本格式工具栏：可执行操作按钮（透明底、悬停显形） -->
+        <div class="ed-toolbar" id="edToolbar" role="toolbar" aria-label="格式工具">
           <div class="tbar-group">
             <button class="tbar-btn" type="button" data-cmd="bold" title="加粗" aria-label="加粗"><i class="ic ic-format-bold"></i></button>
             <button class="tbar-btn" type="button" data-cmd="italic" title="斜体" aria-label="斜体"><i class="ic ic-format-italic"></i></button>
@@ -108,15 +111,16 @@
           </div>
           <span class="tbar-sep"></span>
           <div class="tbar-group">
-            <button id="btnFreq" class="rem-chip" type="button" title="设置重复频次（必选）"><i class="ic ic-nav-repeat rem-chip-ic"></i><span class="rem-chip-label">频次</span><span class="rem-chip-sep">·</span><span id="freqHint" class="rem-chip-hint">不设重复</span></button>
-            <button id="btnReminder" class="rem-chip" type="button" title="设置提醒方式与时间（可选）"><i class="ic ic-bell rem-chip-ic"></i><span class="rem-chip-label">提醒</span><span class="rem-chip-sep">·</span><span id="reminderHint" class="rem-chip-hint">关闭</span></button>
-            <button id="btnTimer" class="rem-chip tm-add" type="button" title="开启 / 关闭这条备忘的计时器"><i class="ic ic-timer rem-chip-ic"></i><span class="rem-chip-label">计时器</span><span class="rem-chip-sep">·</span><span id="timerHint" class="rem-chip-hint">关闭</span></button>
-          </div>
-          <span class="tbar-sep"></span>
-          <div class="tbar-group">
             <button class="tbar-btn tbar-insert" type="button" id="btnInsert" title="插入" aria-haspopup="true" aria-label="插入"><i class="ic ic-add"></i><span class="tbar-txt">插入</span></button>
           </div>
         </div>
+        <!-- ④ 备忘属性状态区：当前状态 chip（低对比填充、非强边框），点击查看/编辑 -->
+        <div class="ed-attrs" role="group" aria-label="备忘属性">
+          <button id="btnFreq" class="rem-chip" type="button" title="设置重复频次（必选）"><i class="ic ic-nav-repeat rem-chip-ic"></i><span class="rem-chip-label">频次</span><span class="rem-chip-sep">·</span><span id="freqHint" class="rem-chip-hint">不设重复</span></button>
+          <button id="btnReminder" class="rem-chip" type="button" title="设置提醒方式与时间（可选）"><i class="ic ic-bell rem-chip-ic"></i><span class="rem-chip-label">提醒</span><span class="rem-chip-sep">·</span><span id="reminderHint" class="rem-chip-hint">关闭</span></button>
+          <button id="btnTimer" class="rem-chip tm-add" type="button" title="开启 / 关闭这条备忘的计时器"><i class="ic ic-timer rem-chip-ic"></i><span class="rem-chip-label">计时器</span><span class="rem-chip-sep">·</span><span id="timerHint" class="rem-chip-hint">关闭</span></button>
+        </div>
+        <!-- ⑤ 正文区 -->
         <div id="edBody" class="ed-body ed-edit" contenteditable="true" spellcheck="false" aria-label="正文"></div>
         <input type="file" id="imgFile" accept="image/*" multiple hidden>
         <div class="ed-foot">
