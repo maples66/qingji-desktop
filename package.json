@@ -1,6 +1,6 @@
 {
   "name": "qingji-desktop",
-  "version": "1.4.5-p3",
+  "version": "1.4.5-p4",
   "private": true,
   "description": "轻记 - 低占用 Windows 桌面备忘录 (Tauri)",
   "scripts": {

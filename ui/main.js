@@ -1654,15 +1654,34 @@ $("#btnTrash").onclick = () => {
 };
 
 /* ── 设置面板（左导航 + 右内容） ── */
-const SET_TABS = [["general", "通用"], ["float", "浮窗 / 钉屏"], ["data", "数据"], ["cloud", "云存储"], ["about", "关于"]];
+const SET_TABS = [
+  ["general", "通用", "btn-settings"],
+  ["appearance", "外观", "btn-theme"],
+  ["float", "浮窗 / 钉屏", "float"],
+  ["data", "数据", "folder"],
+  ["cloud", "云存储", "cloud"],
+  ["about", "关于", "help"]
+];
+/* 每页统一的页头（标题 + 简短说明），始终位于内容区顶部同一位置 */
+function setHead(title, desc) {
+  return `<div class="set-head"><div class="set-h">${title}</div><p class="set-desc">${desc}</p></div>`;
+}
 let setTab = "general";
 let themePreview = null;   /* 主题卡片点击后的预览值；「应用主题」前不写配置 */
 function themeCardsHtml() {
+  const cur = themePreview ?? settings.theme;
   return QD.THEMES.map(t => `
-    <button type="button" class="theme-card" data-tid="${t.id}" role="radio"
-            aria-checked="${(themePreview ?? settings.theme) === t.id}" tabindex="0">
-      <span class="tc-swatches">${t.swatch.map(c => `<i style="background:${c}"></i>`).join("")}</span>
-      <span class="tc-name">${t.name}${(themePreview ?? settings.theme) === t.id ? '<i class="ic ic-checkbox-checked tc-on"></i>' : ""}</span>
+    <button type="button" class="theme-card${cur === t.id ? " on" : ""}" data-tid="${t.id}" role="radio"
+            aria-checked="${cur === t.id}" tabindex="0">
+      <span class="tc-prev" style="background:${t.swatch[0]}">
+        <i class="tp-dot" style="background:${t.swatch[2]}"></i>
+        <i class="tp-sheet" style="background:${t.swatch[1]}">
+          <b class="tp-line" style="background:${t.swatch[2]}"></b>
+          <b class="tp-line tp-mid"></b>
+          <b class="tp-line tp-short"></b>
+        </i>
+      </span>
+      <span class="tc-foot"><span class="tc-name">${t.name}</span><i class="ic ic-checkbox-checked tc-on"></i></span>
     </button>`).join("");
 }
 function refreshThemeCards() {
@@ -1670,7 +1689,7 @@ function refreshThemeCards() {
   const btn = $("#btnThemeApply"); if (btn) btn.disabled = !themePreview;
 }
 function settingsHtml() {
-  return `<div class="settings-nav">${SET_TABS.map(([v, l]) => `<button data-stab="${v}" class="${setTab === v ? "on" : ""}">${l}</button>`).join("")}</div>
+  return `<div class="settings-nav">${SET_TABS.map(([v, l, ic]) => `<button data-stab="${v}" class="${setTab === v ? "on" : ""}"><i class="ic ic-${ic} snav-ic"></i><span class="snav-label">${l}</span></button>`).join("")}</div>
     <div class="settings-body" id="settingsBody">${setTabHtml()}</div>`;
 }
 function setTabHtml() {
@@ -1680,15 +1699,7 @@ function setTabHtml() {
   const TIP_LISTW = "可填 230–360px；留空表示随窗口自动。也可直接拖拽两栏之间的分隔线调整。";
   const TIP_DENSITY = "标准：标题 + 一行正文摘要 + 一条关键状态。紧凑：只显示标题与必要状态。";
   return `
-  <p class="set-note">本页所有设置<b>即时生效</b>，无需保存；改动会立即写入本机配置文件。</p>
-  <div class="set-theme-block">
-    <div class="set-theme-head">主题<small>点击卡片先预览，「应用主题」后对全部窗口生效</small></div>
-    <div class="theme-cards" id="themeCards" role="radiogroup" aria-label="主题选择">${themeCardsHtml()}</div>
-    <div class="theme-acts">
-      <button class="btn-mini" id="btnThemeApply" ${themePreview ? "" : "disabled"}>应用主题</button>
-      <button class="btn-mini" id="btnThemeReset">恢复默认（跟随系统）</button>
-    </div>
-  </div>
+  ${setHead("通用", "界面尺寸、关闭行为与默认选项；改动即时生效，自动写入本机配置。")}
   <div class="set-row"><span>界面缩放</span>
     <div class="set-ctrl"><span class="zoom-step"><button id="zoomMinus" type="button" aria-label="缩小">−</button><b class="mono" id="setZoomV"></b><button id="zoomPlus" type="button" aria-label="放大">＋</button></span></div></div>
   <div class="set-row"><span>侧栏宽度<span class="set-q" data-tip="${esc(TIP_SIDEW)}" tabindex="0" aria-label="侧栏宽度说明">?</span></span>
@@ -1723,7 +1734,15 @@ function setTabHtml() {
     <div class="set-ctrl"><label class="switch"><input type="checkbox" id="setUntitled" ${settings.newNoteUntitled ? "checked" : ""}><i></i></label></div></div>
   <div class="set-actions set-actions-global"><button class="btn-mini" id="btnResetLayout">恢复默认布局</button><span class="set-q" data-tip="${esc(TIP_RESET)}" tabindex="0" aria-label="默认布局说明">?</span></div>`;
   }
+  if (setTab === "appearance") return `
+  ${setHead("外观", "选择配色主题：点击卡片先在当前界面预览，「应用主题」后对所有窗口生效并记住选择；「恢复默认」跟随系统深/浅色。")}
+  <div class="theme-cards" id="themeCards" role="radiogroup" aria-label="主题选择">${themeCardsHtml()}</div>
+  <div class="theme-acts">
+    <button class="btn-mini" id="btnThemeApply" ${themePreview ? "" : "disabled"}>应用主题</button>
+    <button class="btn-mini" id="btnThemeReset">恢复默认（跟随系统）</button>
+  </div>`;
   if (setTab === "float") return `
+  ${setHead("浮窗 / 钉屏", "悬浮窗与钉屏同一时间只能启用一种；以下为两者的显示行为与位置设置。")}
   <div class="set-row"><span>允许使用悬浮窗</span>
     <div class="set-ctrl"><span class="set-value" id="valDock">—</span>
     <label class="switch"><input type="checkbox" id="setDock" ${settings.dockEnabled ? "checked" : ""}><i></i></label></div></div>
@@ -1739,6 +1758,7 @@ function setTabHtml() {
   <div class="set-row"><span>找不到钉屏便签？<span class="set-q" data-tip="随时点右下角托盘图标 → 「显示钉屏便签」即可恢复；也可以在这里直接唤出" tabindex="0" aria-label="钉屏找回说明">?</span></span>
     <div class="set-ctrl"><button class="btn-mini" id="btnShowStick">立即显示</button></div></div>`;
   if (setTab === "data") return `
+  ${setHead("数据", "本机数据文件位置与备份、导出、恢复操作。")}
   <div class="set-sec">数据文件</div>
   <div class="set-path"><input id="dataPath" readonly value="加载中…"><button class="btn-mini" id="btnOpenData"><i class="ic ic-folder"></i> 打开文件夹</button></div>
   <p class="set-note">上次备份：<b>${settings.lastBackup ? esc(fmtTime(settings.lastBackup)) + "（" + new Date(settings.lastBackup).toLocaleTimeString("zh-CN", { hour12: false }) + "）" : "从未备份"}</b></p>
@@ -1752,6 +1772,7 @@ function setTabHtml() {
   const secretTip = "登录 QQ 邮箱网页版开启 IMAP 并生成「授权码」（设置→账号与安全→安全设置→POP3/IMAP/SMTP/Exchange/CardDAV→服务生成授权码）";
   const whenTip = "已启用云存储后，轻记会在打开软件时取回较新的内容；运行期间有改动则每 30 分钟后台自动上传一次，并在关闭时补同步未上传的改动（若本次没有改动则关闭时不同步、退出无延迟）。两端同一时段都改过数据时按记录逐条合并，不会互相覆盖。";
   return `
+  ${setHead("云存储", "用你的 QQ 邮箱作为云端，自动同步备忘数据。")}
   <div class="set-row"><span>启用云存储<small>用你的 QQ 邮箱当云盘，数据只存在你的邮箱里</small></span>
     <div class="set-ctrl"><span class="set-value" id="valCloud">—</span>
     <label class="switch"><input type="checkbox" id="setCloudOn" ${cloudOn ? "checked" : ""}><i></i></label></div></div>
@@ -1777,6 +1798,7 @@ function setTabHtml() {
   `;
   }
   return `
+  ${setHead("关于", "版本信息与在线更新。")}
   <div class="set-about">
     <p class="about-name">轻记 QingJi<span class="about-ver mono">v<span id="verNow">—</span></span></p>
     <p class="about-tag">低占用、随手记的 Windows 桌面备忘录：备忘 · 待办 · 悬浮窗 · 钉屏便签 · 定时提醒 · 邮箱云同步。</p>
@@ -1925,8 +1947,7 @@ async function autoCheckUpdate() {
     persistSettings(true);
     const size = r.assetSize ? "（" + (r.assetSize / MB).toFixed(1) + " MB）" : "";
     toast(`发现新版本 ${r.latest}，当前 v${r.current}${size}`, "", "去更新", () => {
-      setTab = "about";
-      openSettings();
+      openSettings("about");
       setTimeout(() => { if (!upd.info) doUpdCheck(); }, 250);
     });
     /* 主界面在后台时，系统通知也发一条，避免完全看不到 */
@@ -1969,7 +1990,7 @@ async function cloudDoSync(dir, quiet) {
   try {
     const r = JSON.parse(await Bridge.cloudSync(dir));
     if (!quiet) {
-      toast(r.message || "同步完成", "", "查看", () => { setTab = "cloud"; openSettings(); });
+      toast(r.message || "同步完成", "", "查看", () => { openSettings("cloud"); });
     }
     await cloudReloadCfg();
     const el = $("#cloudStatus");
@@ -2254,8 +2275,8 @@ function bindTab() {
   }
 }
 function hasTauriDialog() { return !!(window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.dialog.open); }
-function openSettings() {
-  setTab = "general";
+function openSettings(tab) {
+  setTab = tab && SET_TABS.some(([v]) => v === tab) ? tab : "general";
   openModal("设置", settingsHtml(), null, null, { settings: true, cancelText: "完成", customBind: true, after: bindSettings });
 }
 

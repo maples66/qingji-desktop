@@ -219,6 +219,7 @@ kbd,.mono{font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
 .ic-btn-theme{-webkit-mask-image:url(icons/btn-theme.svg);mask-image:url(icons/btn-theme.svg)}
 .ic-checkbox{-webkit-mask-image:url(icons/checkbox.svg);mask-image:url(icons/checkbox.svg)}
 .ic-checkbox-checked{-webkit-mask-image:url(icons/checkbox-checked.svg);mask-image:url(icons/checkbox-checked.svg)}
+.ic-cloud{-webkit-mask-image:url(icons/cloud.svg);mask-image:url(icons/cloud.svg)}
 .ic-expand{-webkit-mask-image:url(icons/expand-to-main.svg);mask-image:url(icons/expand-to-main.svg)}
 .ic-export{-webkit-mask-image:url(icons/export.svg);mask-image:url(icons/export.svg)}
 .ic-timer{-webkit-mask-image:url(icons/timer.svg);mask-image:url(icons/timer.svg)}
