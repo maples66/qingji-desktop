@@ -1,5 +1,5 @@
 ════════════════════════════════════════════════════════
-轻记 QingJi · 使用说明（v1.4.5-p6 整合版）
+轻记 QingJi · 使用说明（v1.4.5-p7 整合版）
 ════════════════════════════════════════════════════════
 
 ① 快速上手
@@ -99,6 +99,22 @@
   不再出现横向滚动条；主窗口最小尺寸 860×520 保持不变。
   新增 5 张真实截图（响应式-宽三栏 / 中图标栏三栏 / 单视图列表 / 单视图编辑含返回入口 / 125 缩放）
   到 docs\设计参考\；结构回归 p6dom 16/16、p5dom 14/14、既有 h1–h13 / mt4 / mt8 / mt9 全通过；Rust 89/89。
+· v1.4.5-p7：组件规范落地——把「按钮 / 输入 / 弹窗 / popover / card」提到 ui/base.css 的公共 token
+  与变体类（`--btn-h 32 / --btn-h-lg 36 / --icon-hit 32 / --input-h 34 / --pop-pad 4 / --modal-head-h 44
+  / --modal-body-pad 20-24 / --modal-foot-h 64 / --modal-close-size 32 / --focus-w 2`）。按钮分五种语义：
+  primary（36px 陶土红实心，用于「保存 / 应用 / 更新」）、secondary（32px 纸面底淡边框，用于「取消 / 关闭」）、
+  ghost（透明底、hover 现底，用于工具栏轻操作）、danger（32px 深红，用于删除 / 清空 / 破坏性动作）、
+  icon（32×32 图标按钮，glyph 17）。每个可交互控件都补齐 **hover / active / focus-visible / disabled**
+  四态；`.switch` 视觉 38×21 但点击热区扩到 32×32；`.note-item / .nav-item / .cat-item / .theme-card`
+  等卡片统一走 card-interactive 语义；`.upd-card / .cloud-tip / .editor-empty / .list-empty` 明确为
+  card-static，不再伪装成按钮。**颜色语义收敛**：`--accent` 只用于主操作与选中；`--accent-star` 只用于
+  收藏；`--danger` 与 `--danger-soft / --danger-line / --danger-ink` 三档独立只用于破坏性动作，
+  `.btn-danger / .cat-del:hover / .ed-tool-danger:hover / .sh-x:hover` 全面替换原来借用 `--accent-soft`
+  的写法，四套主题（light / dark / mist / sage）同步。数据格式、元素 id、设置键名与语义均未动，仅提取
+  公共 token + 迁移组件变体。新增交付：docs\设计参考\组件规范.html（组件清单 / 变体对照 / token 速查）
+  与 3 张对照截图（组件规范-按钮与状态 / 输入与弹窗 / 卡片与色彩），既有 5 张响应式截图同步刷新。
+  回归：p7 新增断言（token / 变体 / danger 独立）+ p6dom 16/16 + p5dom 14/14 + h1–h13 / mt4 / mt8 / mt9
+  全通过；Rust 89/89。
 
 ⑦ 本次更新（v0.8.11 · 新应用图标 + 备份路径优化）
   · 应用图标换成新的「白纸 + 陶土笔触」图形：已生成 16/24/32/48/64/128/256/512/1024 各尺寸 PNG，

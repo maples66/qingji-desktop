@@ -1,12 +1,32 @@
 轻记 QingJi · 正式版发布说明
 ================================================
 
-当前版本：v1.4.5-p6
+当前版本：v1.4.5-p7
 
 两种使用方式的数据存放（互不影响）：
   · 便携版（绿色版）：数据随程序走，保存在 exe 同级的 data 文件夹；不想用了直接删掉整个
     解压目录即可，彻底卸载且清空数据，不再与软件分离、也不污染系统。
   · 安装版：数据保存在系统目录 %APPDATA%\com.qingji.desktop，覆盖安装 / 在线升级都保留。
+
+──────────────────────────────────────────────
+v1.4.5-p7（组件规范：按钮 / 输入 / 弹窗 / popover / card 五语义 + 完整交互态）
+──────────────────────────────────────────────
+· 在 ui/base.css 顶部新增一组「组件规范 token」：`--btn-h/--btn-h-lg/--btn-pad-x/--icon-hit/--icon-size/--input-h/--input-pad-x/--pop-pad/--pop-item-h/--modal-head-h/--modal-body-pad/--modal-foot-h/--modal-close-size/--focus-w/--focus-offset`。所有跨页面的按钮 / 输入 / 弹窗 / 弹出菜单 / 卡片都按这套尺度落地。
+· 按钮语义清晰分五种，`.btn-primary / .btn-secondary / .btn-ghost / .btn-danger / .btn-icon`；旧类名 `.btn-mini / .btn-ghost / .btn-danger / .btn-primary` 全部并入新规范，无需改 DOM 或 ID。主操作用 36px、其余按钮 32px，图标按钮点击区固定 32×32，glyph 17px。
+· 每个可交互控件都补齐 **hover / active / focus-visible / disabled** 四态：新增通用 `button:disabled / input:disabled / select:disabled` 半透明禁用；对 `.tb-win / .tb-flag / .tb-dock / .ed-tool / .tbar-btn / .sort-btn / .rem-chip / .sh-btn / .ph-x / .copen / .back / .nm-btn / .rem-mode / .rem-day / .bk-item / .done-filter / .qw-menu-item / .sort-pop button / .tm-btn / .tm-ib / .tm-start` 全部加 `:focus-visible` 焦点环 + `:active` 底色；`.note-item / .nav-item / .cat-item / .btn-new / .btn-addcat / .side-foot button / .cat-more / .theme-card` 均新增键盘可达的焦点环，其中 `.cat-more` 现在也响应 `:focus` 显形。
+· 输入 / 下拉统一：min-height 34、padding 6/12、圆角 `--radius-sm`；聚焦态从「只改 border」升级为「边框 accent + 3px accent-soft 外环」；禁用走 `--bg-side` + `--ink-3`。
+· 弹窗统一：`.modal-card h3 / .modal-title` 标题区 `min-height:var(--modal-head-h) (44px)`；`.modal-actions / .qw-ask-act / .qw-remind-act` 底部操作区 `min-height:calc(--modal-foot-h - padding)`；关闭按钮 `.modal-close` 固定 32×32 在标题区右上；卡片宽度：普通 320、wide 440–520、settings 680，均走同一 padding 变量。
+· Popover / 弹出菜单：`.qw-menu / .sort-pop / .side-pop / .wc-pop / .op-pop / .density-pop` 全部走 `--pop-pad=4px / --pop-item-h=32px / --radius=6px`；条目 hover 走 `--bg-hover`；破坏性条目文字用 `--danger`。
+· Card 语义：新增 `.card-interactive`（hover / focus-visible / active 全带）与 `.card-static`（默认无 cursor / 无 hover）。列表里 `.note-item`、主题选择 `.theme-card`、侧栏 `.nav-item / .cat-item`、备份 `.bk-item` 已按 card-interactive 语义对齐；`.upd-card / .cloud-tip / .editor-empty / .list-empty` 显式标记为 card-static，不伪装成按钮。
+· 颜色语义分离（本次重点收敛）：
+    --accent（陶土红 #B2563A）：只用于主操作 / 普通选中 / 焦点强调（`btn-primary / tbar-btn.on / nav-item.active / theme-card.on / switch 打开 / .tb-flag.on` 等）。
+    --accent-star（琥珀 #C08A4E）：只用于收藏（`#btnFav.on`）。
+    --danger（深红 #B32E21）：只用于破坏性动作。新增独立三档 `--danger-soft / --danger-line / --danger-ink`，`.btn-danger` / `.cat-del:hover` / `.ed-tool-danger:hover` / `.sh-x:hover` 全部改用 danger 系，**不再借用 `--accent-soft` 做危险底色**；`--danger` 与 `--accent` 视觉上明显区分，四套主题（light / dark / mist / sage）都同步。
+· `.switch` 视觉保持 38×21，但点击热区扩到 32×32（`::before` 撑出），并新增 hover / disabled 态；两处旧重复定义（`ui/main.css` L351 / L430）合并成一份。
+· 组件清单 / 变体对照截图（3 张，`docs\设计参考\组件规范-按钮与状态.png / 组件规范-输入与弹窗.png / 组件规范-卡片与色彩.png`）与可交互规范页面 `docs\设计参考\组件规范.html` 一并归档；页面直接引用 `ui/base.css`，改一处全局生效。
+· 主界面 5 张响应式截图与 p6 一致（三档 tier / 分隔线 / 返回入口逻辑未变），仅组件层新增状态色。
+· 数据格式、所有既有元素 id、设置项键名与语义、`layoutTier / listWidthNow / applySidebar / applyResponsive / syncSingle / bindSplit / resetSplit` 全部保持不变；本次只提取 token 与统一变体，不做一次性替换。
+· 回归：既有 16 套 JS 用例全通过；p5 编辑区结构 14/14；p6 三档响应式 16/16；Rust `cargo test --release` **89/89**。
 
 ──────────────────────────────────────────────
 v1.4.5-p6（三栏响应式布局：宽 / 图标栏 / 单视图 三档）
@@ -374,4 +394,4 @@ v1.1.0 新增：软件内在线更新
   release\ 里的文件拖进该标签的 Release 并发布，旧版本即可在线收到更新。
 
 ──────────────────────────────────────────────
-版本：v1.4.5-p6    标识：com.qingji.desktop
+版本：v1.4.5-p7    标识：com.qingji.desktop

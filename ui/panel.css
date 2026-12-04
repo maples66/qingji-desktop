@@ -137,7 +137,7 @@ html,body{background:transparent}
 .sh-btn{width:32px;height:32px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);display:grid;place-items:center;background:transparent;transition:color var(--t-fast),background var(--t-fast)}
 .sh-btn:hover{background:var(--bg-hover);color:var(--ink)}
 .sh-btn.on{background:transparent;color:var(--accent)}
-.sh-x:hover{background:var(--bg-hover);color:var(--danger)}
+.sh-x:hover{background:var(--danger-soft);color:var(--danger)}   /* v1.4.5-p7：关闭钉屏是破坏性动作，走 danger token */
 .sb{flex:1;min-height:0;overflow:auto;padding:8px 10px;user-select:text}
 .sf{flex:none;display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 10px;background:var(--bg-paper)}
 .sf input,.sf textarea{flex:1;min-width:0;min-height:40px;font-size:13px;background:var(--bg-input);border:0;border-radius:6px;padding:9px 12px;color:var(--ink);font-family:inherit;resize:none;line-height:1.6}

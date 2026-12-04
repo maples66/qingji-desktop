@@ -34,7 +34,10 @@
   --accent-star:#C08A4E; /* 收藏实心星：暖琥珀（收藏非危险语义，避免与删除冲突） */
   --accent-pale:rgba(178,86,58,.13); /* 陶土淡底：计数胶囊等 */
   --accent-text:#8F422C; /* 陶土深字 */
-  --danger:#A8412B;      /* 语义危险色：仅用于不可逆/破坏性操作 */
+  --danger:#B32E21;      /* 语义危险色：仅用于不可逆/破坏性操作；与陶土红强调明显区分（v1.4.5-p7） */
+  --danger-soft:#F8E7E4; /* 危险按钮 / 删除图标 hover 底色（浅红，不再借用 accent-soft） */
+  --danger-line:#DCA49B; /* 危险按钮常态边框 */
+  --danger-ink:#8E1F14;  /* 危险深字 / 强调态 */
   --shadow:none;         /* 去重阴影 */
   --radius:6px; --radius-sm:4px;
   /* 语义扩展角色（全主题必备） */
@@ -72,7 +75,10 @@
   --accent:#C9714F; --accent-ink:#D68A69; --accent-soft:#3A2E28;
   --accent-pale:rgba(201,113,79,.18); --accent-text:#D68A69;
   --accent-star:#D2A05F;
-  --danger:#D9705A;
+  --danger:#E46658;
+  --danger-soft:#402A26;
+  --danger-line:#7A4A44;
+  --danger-ink:#F49B8F;
   --text-secondary:#BEB8AC; --text-muted:#ADA79B; --line-strong:#484439;
   --success:#7FA982; --warning:#D2A05F;
   --focus-ring:rgba(201,113,79,.55);
@@ -93,7 +99,10 @@
   --accent:#4A7396; --accent-ink:#3A5C7A; --accent-soft:#DFE9F1;
   --accent-pale:rgba(74,115,150,.14); --accent-text:#3A5C7A;
   --accent-star:#B98E52;                    /* 收藏仍是琥珀星，语义独立 */
-  --danger:#A5432F;
+  --danger:#B04434;
+  --danger-soft:#F5E1DD;
+  --danger-line:#DFAEA6;
+  --danger-ink:#7F281D;
   --text-secondary:#525E6B; --text-muted:#5F6B78; --line-strong:#BCC8CF;
   --success:#4F7D5C; --warning:#A9752C;
   --focus-ring:rgba(74,115,150,.5);
@@ -114,7 +123,10 @@
   --accent:#5F7D5A; --accent-ink:#4C6648; --accent-soft:#E1E9DC;
   --accent-pale:rgba(95,125,90,.15); --accent-text:#4C6648;
   --accent-star:#C08A4E;                    /* 收藏仍是琥珀星，语义独立 */
-  --danger:#A8412B;
+  --danger:#B04434;
+  --danger-soft:#EBDED9;
+  --danger-line:#D4AEA4;
+  --danger-ink:#7F281D;
   --text-secondary:#565E52; --text-muted:#6A7163; --line-strong:#BCC4B3;
   --success:#4F7D5C; --warning:#A9752C;
   --focus-ring:rgba(95,125,90,.5);
@@ -127,6 +139,39 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
+/* ── 组件规范 token 层（v1.4.5-p7）─────────────────────────────────
+   把按钮 / 输入框 / select / switch / popover / dialog / card 的公共尺度提到 token，
+   变体类（.btn-primary/.btn-secondary/.btn-ghost/.btn-danger/.btn-icon 等）在下方统一定义。
+   跨页面（主界面 / 悬浮窗 / 钉屏 / 计时窗）都走同一套；旧类名保留兼容，不再新增。 */
+:root{
+  /* 按钮：32px 常规 / 36px 主操作 / 图标按钮点击区 32×32 / glyph 17px */
+  --btn-h:32px;
+  --btn-h-lg:36px;
+  --btn-pad-x:14px;
+  --btn-gap:8px;
+  --icon-hit:32px;
+  --icon-size:17px;
+  /* 输入框 / select：34–36px 高，统一 padding、radius、focus ring */
+  --input-h:34px;
+  --input-pad-x:12px;
+  /* 弹出菜单 / popover：容器 padding 4px、菜单项 32px、圆角同卡片 */
+  --pop-pad:4px;
+  --pop-item-h:32px;
+  /* 弹窗：标题区 44px / 内容 padding 20/24 / 底部操作区 64px / 关闭按钮 32×32 */
+  --modal-head-h:44px;
+  --modal-body-pad:20px 24px;
+  --modal-foot-h:64px;
+  --modal-close-size:32px;
+  /* 卡片：padding 12px，圆角统一 */
+  --card-pad:12px;
+  /* 焦点环 */
+  --focus-w:2px;
+  --focus-offset:2px;
+  /* 危险操作专用（v1.4.5-p7 起与 accent 拉开语义，不再共用 accent-soft 做危险底） */
+  --danger-soft:transparent;  /* 由主题覆盖 */
+  --danger-line:transparent;
+  --danger-ink:transparent;
+}
 body{
   font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;color:var(--ink);background:var(--bg-app);overflow:hidden;
@@ -151,23 +196,120 @@ input:focus-visible,textarea:focus-visible,select:focus-visible{outline:none}
 [hidden]{display:none!important}
 kbd,.mono{font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
 
-/* 通用按钮：克制、无大色块；文字类按钮补一圈淡边框，让用户看得出这里可以点 */
-.btn-mini{padding:5px 12px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);background:var(--bg-paper);border:1px solid var(--line);transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
-.btn-mini:hover{color:var(--ink);background:var(--bg-hover);border-color:var(--line-2)}
-.btn-danger{color:var(--danger);border-color:var(--accent-soft)}
-.btn-danger:hover{background:var(--accent-soft);color:var(--danger);border-color:var(--danger)}
-.btn-primary{padding:6px 18px;border-radius:var(--radius-sm);font-size:13px;color:var(--accent-contrast);background:var(--accent);transition:background var(--t-fast)}
-.btn-primary:hover{background:var(--accent-ink)}
-.btn-ghost{padding:6px 14px;border-radius:var(--radius-sm);font-size:13px;color:var(--ink-2);background:var(--bg-paper);border:1px solid var(--line);transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
-.btn-ghost:hover{background:var(--bg-hover);color:var(--ink);border-color:var(--line-2)}
+/* ── v1.4.5-p7 统一组件：五种按钮语义 + 输入 + 弹窗 + popover + card ─────────
+   .btn-primary  主操作：陶土红实心，高度 36px，用于「保存 / 应用 / 确定 / 更新」。
+   .btn-secondary（=旧 .btn-mini / .btn-ghost）：纸面底 + 淡边框，高度 32px，
+                 用于「取消 / 关闭 / 一般动作」，是跨页面最默认的按钮形态。
+   .btn-ghost    透明底 + 无描边，仅在 hover 现底；用于工具栏 / 侧栏里的次级图标动作。
+   .btn-danger   破坏性操作，走 --danger / --danger-soft / --danger-line / --danger-ink，
+                 不再借用 --accent 系；不可逆动作（删除、清空回收站、彻底删除）必须用它。
+   .btn-icon     图标按钮，点击区固定 32×32，glyph 17px；所有工具栏 / 顶栏 / 列表右侧的
+                 纯图标动作都应归到这个基线（现有 .ed-tool / .tbar-btn / .sh-btn / .ph-x
+                 / .pi-ib / .tb-win 等已在 main.css 里对齐）。
+   四个可交互态：hover / active / focus-visible / disabled 全部齐备。
+   .btn-mini 保留为 .btn-secondary 的别名（旧代码零改动）。 */
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-mini,
+.btn-ghost,
+.btn-danger{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:var(--btn-h);padding:0 var(--btn-pad-x);border-radius:var(--radius-sm);
+  font:inherit;font-size:13px;line-height:1;white-space:nowrap;cursor:pointer;letter-spacing:0;
+  border:1px solid transparent;box-shadow:none;user-select:none;
+  transition:background var(--t-fast),color var(--t-fast),border-color var(--t-fast),opacity var(--t-fast);
+}
+.btn:focus-visible,.btn-primary:focus-visible,.btn-secondary:focus-visible,.btn-mini:focus-visible,.btn-ghost:focus-visible,.btn-danger:focus-visible{
+  outline:var(--focus-w) solid var(--focus-ring);outline-offset:var(--focus-offset);
+}
+.btn:disabled,.btn[disabled],
+.btn-primary:disabled,.btn-primary[disabled],
+.btn-secondary:disabled,.btn-secondary[disabled],
+.btn-mini:disabled,.btn-mini[disabled],
+.btn-ghost:disabled,.btn-ghost[disabled],
+.btn-danger:disabled,.btn-danger[disabled]{
+  cursor:not-allowed;opacity:.45;pointer-events:none;
+}
+/* secondary（默认按钮 = 原 .btn-mini / .btn-ghost 的合并语义） */
+.btn,.btn-secondary,.btn-mini,.btn-ghost{background:var(--bg-paper);color:var(--ink-2);border-color:var(--line)}
+.btn:hover,.btn-secondary:hover,.btn-mini:hover,.btn-ghost:hover{background:var(--bg-hover);color:var(--ink);border-color:var(--line-2)}
+.btn:active,.btn-secondary:active,.btn-mini:active,.btn-ghost:active{background:var(--bg-press);border-color:var(--line-2)}
+/* primary：主操作，稍高一档 */
+.btn-primary{min-height:var(--btn-h-lg);padding:0 18px;background:var(--accent);color:var(--accent-contrast);border-color:transparent;font-weight:500}
+.btn-primary:hover{background:var(--accent-ink);color:var(--accent-contrast)}
+.btn-primary:active{background:var(--accent-ink);filter:brightness(.94)}
+/* ghost：无底色无边框（用于工具栏 / 内联轻操作），hover 才现底 */
+.btn-ghost{background:transparent;border-color:transparent;color:var(--ink-2)}
+.btn-ghost:hover{background:var(--bg-hover);color:var(--ink);border-color:transparent}
+.btn-ghost:active{background:var(--bg-press)}
+/* danger：破坏性操作，全部走 danger token，不再借 accent */
+.btn-danger{background:var(--bg-paper);color:var(--danger);border-color:var(--danger-line)}
+.btn-danger:hover{background:var(--danger-soft);color:var(--danger-ink);border-color:var(--danger)}
+.btn-danger:active{background:var(--danger-soft);filter:brightness(.96);border-color:var(--danger)}
+/* icon：图标按钮基线，点击区固定 32×32 */
+.btn-icon{
+  width:var(--icon-hit);height:var(--icon-hit);min-width:var(--icon-hit);min-height:var(--icon-hit);
+  padding:0;border-radius:var(--radius-sm);background:transparent;border:1px solid transparent;
+  display:inline-grid;place-items:center;color:var(--ink-2);cursor:pointer;
+  transition:background var(--t-fast),color var(--t-fast),border-color var(--t-fast);
+}
+.btn-icon .ic{width:var(--icon-size);height:var(--icon-size)}
+.btn-icon:hover{background:var(--bg-hover);color:var(--ink)}
+.btn-icon:active{background:var(--bg-press)}
+.btn-icon:focus-visible{outline:var(--focus-w) solid var(--focus-ring);outline-offset:1px}
+.btn-icon:disabled,.btn-icon[disabled]{cursor:not-allowed;opacity:.45;pointer-events:none}
+.btn-icon.btn-icon-danger:hover{background:var(--danger-soft);color:var(--danger-ink)}
+/* 通用「禁用态」——任何按钮 disabled 都走这个 */
+button[disabled]{cursor:not-allowed;opacity:.45;pointer-events:none}
+button[disabled]:hover{background:inherit}
+/* 输入控件：统一 min-height 34、padding、radius、focus ring（跨设置 / 弹窗 / 侧栏 / 浮窗） */
+.inp,
+.modal-card input[type=text],.modal-card input[type=search],.modal-card input[type=password],
+.set-ctrl>input,.rem-field input[type=time],.rem-field input[type=datetime-local],.set-path input{
+  min-height:var(--input-h);padding:6px var(--input-pad-x);border-radius:var(--radius-sm);
+  font:inherit;font-size:13px;color:var(--ink);background:var(--bg-app);
+  border:1px solid var(--line);outline:none;
+  transition:border-color var(--t-fast),box-shadow var(--t-fast),background var(--t-fast);
+}
+.inp:hover,.modal-card input:hover,.set-ctrl>input:hover,.rem-field input:hover,.set-path input:hover{border-color:var(--line-2)}
+.inp:focus-visible,.modal-card input:focus,.modal-card input:focus-visible,.set-ctrl>input:focus,.set-ctrl>input:focus-visible,
+.rem-field input:focus,.rem-field input:focus-visible,.set-path input:focus,.set-path input:focus-visible{
+  outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);
+}
+.inp[disabled],input[disabled],select[disabled],textarea[disabled]{cursor:not-allowed;opacity:.45;background:var(--bg-side)}
+/* select：与 input 同尺度 */
+.sel,.set-ctrl select,.set-row select,.modal-card select{
+  min-height:var(--input-h);padding:6px 28px 6px var(--input-pad-x);border-radius:var(--radius-sm);
+  font:inherit;font-size:13px;color:var(--ink);background:var(--bg-app);border:1px solid var(--line);
+  appearance:none;-webkit-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--ink-3) 50%),linear-gradient(135deg,var(--ink-3) 50%,transparent 50%);
+  background-position:calc(100% - 14px) calc(50% + 1px),calc(100% - 10px) calc(50% + 1px);
+  background-size:4px 4px,4px 4px;background-repeat:no-repeat;cursor:pointer;
+  transition:border-color var(--t-fast),box-shadow var(--t-fast);
+}
+.sel:hover,.set-ctrl select:hover,.set-row select:hover{border-color:var(--line-2)}
+.sel:focus-visible,.set-ctrl select:focus,.set-ctrl select:focus-visible,.set-row select:focus,.set-row select:focus-visible{
+  outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);
+}
+/* 弹窗：统一标题区 / 内容 padding / 底部操作区 / 关闭按钮 */
+.modal-card h3,.modal-title{font-size:16px;font-weight:600;margin:0 0 12px;letter-spacing:0;color:var(--ink);line-height:var(--modal-head-h);min-height:var(--modal-head-h)}
+.modal-actions,.qw-ask-act,.qw-remind-act{display:flex;justify-content:flex-end;align-items:center;gap:var(--btn-gap);min-height:calc(var(--modal-foot-h) - var(--modal-body-pad-y,0));margin-top:14px}
+.modal-close,.modal-card .close-x{position:absolute;top:12px;right:12px;width:var(--modal-close-size);height:var(--modal-close-size);border-radius:var(--radius-sm);display:inline-grid;place-items:center;background:transparent;color:var(--ink-3);border:0;cursor:pointer}
+.modal-close:hover,.modal-card .close-x:hover{background:var(--bg-hover);color:var(--ink)}
+.modal-close:focus-visible,.modal-card .close-x:focus-visible{outline:var(--focus-w) solid var(--focus-ring);outline-offset:1px}
+/* 卡片：interactive 有 hover / focus-visible / active；static 明确不可点 */
+.card-interactive{cursor:pointer;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-paper);transition:background var(--t-fast),border-color var(--t-fast),color var(--t-fast)}
+.card-interactive:hover{background:var(--bg-hover);border-color:var(--line-2)}
+.card-interactive:active{background:var(--bg-press)}
+.card-interactive:focus-visible{outline:var(--focus-w) solid var(--focus-ring);outline-offset:1px}
+.card-interactive[aria-disabled="true"]{cursor:not-allowed;opacity:.45;pointer-events:none}
+.card-static{cursor:default;border:1px solid var(--line);border-radius:var(--radius);background:var(--bg-app)}
 
 /* 弹窗 */
 .modal{position:fixed;inset:0;z-index:200;background:var(--overlay);display:grid;place-items:center}
-.modal-card{width:320px;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none;padding:18px 20px}
-.modal-card h3{font-size:16px;font-weight:600;margin-bottom:12px;letter-spacing:0}
-.modal-card input{width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--bg-app);padding:7px 10px;font-size:13px;color:var(--ink)}
-.modal-card input:focus{border-color:var(--line-2)}
-.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.modal-card{position:relative;width:320px;max-width:92vw;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none;padding:var(--modal-body-pad)}
+/* 注：h3 / .modal-actions / input / select 的规范见上方组件层（v1.4.5-p7） */
 
 /* 提示 */
 .toast{
@@ -352,5 +494,34 @@ kbd,.mono{font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
 .qw-remind-title{font-size:14px;font-weight:600;color:var(--ink);margin-bottom:8px}
 .qw-remind-body{font-size:13px;color:var(--ink-2);line-height:1.7;max-height:120px;overflow:auto}
 .qw-remind-act{display:flex;gap:10px;justify-content:flex-end;margin-top:14px}
+
+/* ── v1.4.5-p7 交互状态补齐：hover / active / focus-visible / disabled ───────
+   只增加缺失状态，不改动已有布局；每个可交互控件都能通过键盘到达并看见焦点环。 */
+.tb-win:focus-visible,.tb-flag:focus-visible,.tb-dock:focus-visible,
+.ed-tool:focus-visible,.tbar-btn:focus-visible,
+.sort-btn:focus-visible,.sort-pop button:focus-visible,
+.qw-menu-item:focus-visible,.done-filter button:focus-visible,
+.side-toggle:focus-visible,.btn-mini:focus-visible,
+.rem-chip:focus-visible,.tm-btn:focus-visible,.tm-ib:focus-visible,.tm-start:focus-visible,
+.sh-btn:focus-visible,.ph-x:focus-visible,.copen:focus-visible,.back:focus-visible,
+.tf-btn:focus-visible,.nm-btn:focus-visible,.rem-mode:focus-visible,.rem-day:focus-visible,
+.bk-item:focus-visible,.updtxt:focus-visible{
+  outline:var(--focus-w) solid var(--focus-ring);outline-offset:1px;
+}
+.tb-win:active,.tb-flag:active,.tb-dock:active,.ed-tool:active,.tbar-btn:active,
+.sort-btn:active,.sh-btn:active,.ph-x:active,.copen:active,.back:active,
+.tm-btn:active,.nm-btn:active,.rem-mode:active,.rem-day:active,.bk-item:active{background:var(--bg-press)}
+/* disabled 统一态：所有 button / input / select / textarea / .switch / [role=button] */
+button:disabled,.btn-icon:disabled,.btn-mini:disabled,.btn-primary:disabled,.btn-ghost:disabled,.btn-danger:disabled,
+.sh-btn[disabled],.ph-x[disabled],.tb-win[disabled],.tb-flag[disabled],.tb-dock[disabled],
+.ed-tool[disabled],.tbar-btn[disabled]{cursor:not-allowed;opacity:.45;pointer-events:none}
+/* 输入类禁用态也走同一视觉 */
+input:disabled,select:disabled,textarea:disabled{background:var(--bg-side);color:var(--ink-3);cursor:not-allowed}
+/* popover / 弹出菜单统一：容器 padding 4px + 圆角 + 极细边框（无阴影）；条目 min-height 32px */
+.qw-menu,.sort-pop,.wc-pop,.op-pop,.density-pop{padding:var(--pop-pad);border-radius:var(--radius);background:var(--bg-paper);border:1px solid var(--line)}
+.qw-menu button,.qw-menu-item,.sort-pop button,.wc-pop .wc-row,.density-pop button{min-height:var(--pop-item-h)}
+/* card：note-item / theme-card / cat-item / nav-item / bk-item 都视为可点击卡片，走 .card-interactive 语义；
+   纯展示卡片（.upd-card / .cloud-tip）保持 .card-static，无 cursor / 无 hover。 */
+.upd-card,.cloud-tip,.editor-empty,.list-empty{cursor:default}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

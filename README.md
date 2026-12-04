@@ -1,7 +1,7 @@
 # 轻记 QingJi
 
 低占用 Windows 桌面备忘录。Tauri v2（Rust 后端 + 纯静态 HTML/CSS/JS 前端，无打包器）。
-当前版本：**v1.4.5-p6**，标识 `com.qingji.desktop`。
+当前版本：**v1.4.5-p7**，标识 `com.qingji.desktop`。
 
 ## 目录结构
 ```

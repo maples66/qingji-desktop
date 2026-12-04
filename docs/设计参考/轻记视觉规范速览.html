@@ -205,6 +205,54 @@
     <li>single 档下 <code>.win-body{overflow:hidden}</code>；列表 / 编辑面板切换：<code>:root[data-tier="single"][data-single="list"|"editor"]</code> 由 CSS 控制显隐。</li>
     <li>侧栏折叠态：<code>#sideToggle</code>（Ctrl+B）与 <code>.side-search</code>（点击展开并聚焦搜索）为展开入口；<code>nav-item / cat-item / side-foot</code> 全部带 <code>title</code>；single 档新增 <code>#btnBackToList</code>（仅编辑页显示）。</li>
   </ul>
+
+  <h2>11 · 组件规范 · 按钮 / 输入 / 弹窗 / popover / card（v1.4.5-p7）</h2>
+  <p>跨页面的组件 token 与变体类集中在 <code>ui/base.css</code>；详见独立规范页 <a href="组件规范.html"><code>docs\设计参考\组件规范.html</code></a>（直接引用 base.css，改一处全局生效）。</p>
+  <h3>5 种按钮语义</h3>
+  <table>
+    <tr><th>变体</th><th>类名</th><th>min-height</th><th>视觉</th><th>用于</th></tr>
+    <tr><td>主操作</td><td class="mono">.btn-primary</td><td class="mono">36px</td><td>陶土红实心 · <code>--accent</code></td><td>保存 / 应用 / 确定 / 更新</td></tr>
+    <tr><td>次要（默认）</td><td class="mono">.btn-secondary</td><td class="mono">32px</td><td>纸面底 + 淡边框 <code>--line</code></td><td>取消 / 关闭 / 一般动作（旧 <code>.btn-mini</code> 别名）</td></tr>
+    <tr><td>幽灵</td><td class="mono">.btn-ghost</td><td class="mono">32px</td><td>透明底 · hover 现底</td><td>工具栏 / 内联轻操作</td></tr>
+    <tr><td>危险</td><td class="mono">.btn-danger</td><td class="mono">32px</td><td>纸面底 + <code>--danger-line</code> 边框 + <code>--danger</code> 文字</td><td>删除 / 清空 / 不可逆动作</td></tr>
+    <tr><td>图标</td><td class="mono">.btn-icon</td><td class="mono">32×32</td><td>透明 · hover 现底 · glyph 17px</td><td>工具栏 / 顶栏 / 列表右侧图标</td></tr>
+  </table>
+  <h3>四态齐备</h3>
+  <p>每个按钮 / 输入 / switch / card 都覆盖 <b>hover · active · focus-visible · disabled</b>：<code>--bg-hover</code> 用于 hover、<code>--bg-press</code> 用于 active、<code>--focus-ring 2px + offset 2px</code> 用于 focus-visible、<code>opacity:.45 + pointer-events:none + cursor:not-allowed</code> 用于 disabled。</p>
+  <h3>输入 / 弹窗 / popover 度量</h3>
+  <table>
+    <tr><th class="mono">token</th><th>值</th><th>作用</th></tr>
+    <tr><td class="mono">--input-h</td><td>34px</td><td>input / select 统一 min-height</td></tr>
+    <tr><td class="mono">--input-pad-x</td><td>12px</td><td>输入框左右 padding</td></tr>
+    <tr><td class="mono">--pop-pad</td><td>4px</td><td>popover 容器 padding</td></tr>
+    <tr><td class="mono">--pop-item-h</td><td>32px</td><td>popover 条目 min-height</td></tr>
+    <tr><td class="mono">--modal-head-h</td><td>44px</td><td>弹窗标题区 min-height</td></tr>
+    <tr><td class="mono">--modal-body-pad</td><td>20px 24px</td><td>弹窗内容 padding</td></tr>
+    <tr><td class="mono">--modal-foot-h</td><td>64px</td><td>弹窗底部操作区 min-height</td></tr>
+    <tr><td class="mono">--modal-close-size</td><td>32px</td><td>弹窗关闭按钮点击区</td></tr>
+  </table>
+  <h3>颜色语义分工（p7 核心收敛）</h3>
+  <table>
+    <tr><th>Token</th><th>值（浅色）</th><th>允许用途</th><th>禁止用途</th></tr>
+    <tr><td class="mono">--accent</td><td>#B2563A（陶土红）</td><td>主操作 / 普通选中 / 焦点强调</td><td>收藏、危险、错误</td></tr>
+    <tr><td class="mono">--accent-star</td><td>#C08A4E（琥珀）</td><td>收藏（唯一）</td><td>其他</td></tr>
+    <tr><td class="mono">--danger</td><td>#B32E21（深红，明显与 accent 区分）</td><td>删除 / 清空 / 不可逆 / 错误提示</td><td>选中、收藏</td></tr>
+    <tr><td class="mono">--danger-soft / --danger-line / --danger-ink</td><td>#F8E7E4 / #DCA49B / #8E1F14</td><td>危险按钮 / 危险 hover / 危险强调</td><td>不再借用 <code>--accent-soft</code></td></tr>
+    <tr><td class="mono">--success / --warning</td><td>绿 / 琥珀</td><td>状态提示（预留，本版本无组件引用）</td><td>—</td></tr>
+  </table>
+  <h3>四主题 danger token</h3>
+  <table>
+    <tr><th>主题</th><th class="mono">--accent</th><th class="mono">--danger</th><th class="mono">--danger-soft</th><th class="mono">--danger-line</th><th class="mono">--danger-ink</th></tr>
+    <tr><td>light</td><td class="mono">#B2563A</td><td class="mono">#B32E21</td><td class="mono">#F8E7E4</td><td class="mono">#DCA49B</td><td class="mono">#8E1F14</td></tr>
+    <tr><td>dark</td><td class="mono">#C9714F</td><td class="mono">#E46658</td><td class="mono">#402A26</td><td class="mono">#7A4A44</td><td class="mono">#F49B8F</td></tr>
+    <tr><td>mist</td><td class="mono">#4A7396</td><td class="mono">#B04434</td><td class="mono">#F5E1DD</td><td class="mono">#DFAEA6</td><td class="mono">#7F281D</td></tr>
+    <tr><td>sage</td><td class="mono">#5F7D5A</td><td class="mono">#B04434</td><td class="mono">#EBDED9</td><td class="mono">#D4AEA4</td><td class="mono">#7F281D</td></tr>
+  </table>
+  <div class="shot">
+    <figure><img src="组件规范-按钮与状态.png" alt="按钮与状态"><figcaption>按钮五变体 × 四态（默认 / hover / active / focus-visible / disabled）对照表；含 primary 36px、其余 32px、图标 32×32 点击区、glyph 17px。</figcaption></figure>
+    <figure><img src="组件规范-输入与弹窗.png" alt="输入与弹窗"><figcaption>input / select / switch 34px 高，focus 走 accent 描边 + 3px accent-soft 外环，disabled 走 bg-side；弹窗统一 44/64 头底 + 32×32 关闭；popover 4px padding + 32px 条目。</figcaption></figure>
+    <figure><img src="组件规范-卡片与色彩.png" alt="卡片与色彩"><figcaption>可点 card-interactive（hover / focus-visible / active 全带）vs 纯展示 card-static（无 cursor / 无 hover）；四主题下 danger 与 accent 保持视觉可分。</figcaption></figure>
+  </div>
 </div>
 <script>
 const LIGHT=[['--bg-app','#F2F0EC','主背景 · 列表区'],['--bg-paper','#FFFFFF','纸面 · 编辑区/卡片'],['--bg-side','#EEECE8','侧栏/标题栏'],['--bg-hover','#E9E6E0','悬停底'],['--bg-press','#E2DED6','按下/更深一档'],['--bg-input','#F0EFEA','输入框底（无边框）'],['--bg-search','#EBE9E4','搜索框底'],['--bg-badge','#E7E3DC','徽标/胶囊底'],['--ink','#1A1A1A','标题深墨'],['--ink-body','#2C2C2C','正文'],['--ink-2','#5A564E','中墨 · 图标/次级'],['--ink-3','#6F6A61','辅助信息'],['--ink-faint','#8A857C','极淡 · 图标/装饰'],['--line','#E0DDD6','分割线'],['--line-soft','#E7E3DC','选中卡片边框'],['--line-2','#CDC8BE','强分割/焦点环'],['--accent','#B2563A','陶土红主强调'],['--accent-ink','#8F422C','强调深色'],['--accent-soft','#F3E5DF','强调淡底'],['--accent-star','#C08A4E','收藏实心星（暖琥珀）'],['--accent-pale','rgba(178,86,58,.13)','运行态胶囊底'],['--accent-text','#8F422C','强调态文字'],['--danger','#A8412B','危险（不可逆操作）']];
