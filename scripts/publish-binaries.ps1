@@ -25,7 +25,7 @@ $ErrorActionPreference = "Stop"
 $scriptsDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path + "\scripts" }
 $root = if ($PSScriptRoot) { Split-Path -Parent $PSScriptRoot } else { Split-Path -Parent $scriptsDir }
 Set-Location $root
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must be like 1.2.1" }
+if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Version must be like 1.2.1 or 1.4.5-p3" }
 
 $relDir = Join-Path $root "release"
 $files = @("QingJi_v${Version}.exe", "QingJi-install_v$Version.exe", "release-notes.txt") |
