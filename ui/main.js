@@ -37,7 +37,8 @@ function setSaveState(kind) {
   /* 保存按钮只在「有草稿 / 保存失败」时出现；已保存态恢复显示状态与时间 */
   const showBtn = kind === "draft" || kind === "failed";
   if (sb) sb.hidden = !showBtn;
-  el.hidden = kind === "draft";
+  /* 编辑中不显示「已保存 · 时间」，改为草稿提示；其余状态正常显示 */
+  el.hidden = false;
   if (kind === "draft") { el.textContent = "未保存 · 草稿"; el.classList.add("draft"); if (sb) sb.classList.add("attn"); if (retry) retry.hidden = true; if (copy) copy.hidden = true; }
   else if (kind === "typing") { el.textContent = "正在输入…"; el.classList.add("typing"); if (retry) retry.hidden = true; if (copy) copy.hidden = true; }
   else if (kind === "saving") { el.textContent = "正在保存…"; el.classList.add("typing"); }
@@ -1227,7 +1228,7 @@ try { const T = window.__TAURI__; if (T && T.event && T.event.listen) T.event.li
 $("#btnMin").onclick = () => win && win.minimize();
 $("#btnMax").onclick = () => win && win.toggleMaximize();
 $("#btnClose").onclick = async () => {
-  if (!settings.closeToTray) { if (draftDirty) { showQuitPrompt(); return; } if (win) await Bridge.quit(); return; }
+  if (!settings.closeToTray) { if (draftDirty) { showQuitPrompt(); return; } await Bridge.quit(); return; }
   if (win) { await Bridge.winShow("main", false); } else { document.getElementById("app").style.display = "none"; }
   toast(getMode() !== "none" ? "已关闭到托盘，浮窗仍在桌面" : "已关闭到托盘（右下角图标可找回）");
 };

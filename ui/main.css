@@ -594,3 +594,12 @@ body.resizing *{cursor:col-resize !important}
 .theme-card.on .tc-name{color:var(--accent-text);font-weight:600}
 .theme-card .tc-on{width:12px;height:12px;color:var(--accent)}
 .theme-acts{display:flex;gap:8px;margin-top:8px}
+
+# 保存状态：常态次级灰、草稿态提示、保存按钮强调
+
+.save-state{font-size:12px;color:var(--text-secondary);letter-spacing:.5px}
+.save-state.typing{color:var(--text-muted)}
+.save-state.err{color:var(--danger)}
+.save-state.draft{color:var(--text-secondary)}
+#btnSaveNow.attn{color:var(--accent);border-color:var(--accent)}
+#btnSaveNow.attn:hover{background:var(--accent-soft)}
