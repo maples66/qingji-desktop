@@ -182,6 +182,29 @@
     <figure><img src="图标语义测试卷预览.png" alt="图标测试"><figcaption>图标语义识别测试卷预览（见同目录 <code>图标语义识别测试卷.html</code>）。</figcaption></figure>
     <figure><img src="应用图标.png" alt="应用图标"><figcaption>当前应用图标：陶土色笔触 + 折角纸张，圆角方形底板；按 128/64/48/32/16 排列，上排浅色底、下排深色底。源文件见 <code>应用图标源文件/</code>。</figcaption></figure>
   </div>
+
+  <h2>10 · 三栏响应式布局（v1.4.5-p6）</h2>
+  <p>断点以 <code>innerWidth</code> 为准（≈ 物理窗口宽度 − 16px WebView2 无框阴影），并除以 <code>uiScale</code> 换算成有效布局宽度。三档：</p>
+  <table>
+    <tr><th>档位</th><th>有效布局宽度 W</th><th>布局</th><th>侧栏</th><th>编辑区最小宽度</th></tr>
+    <tr><td class="mono">wide</td><td class="mono">W ≥ 1024（物理 ≥ 1040）</td><td>三栏（侧栏 · 列表 · 编辑）</td><td>按 <code>settings.sidebarCollapsed</code>，可拖 190–260</td><td class="mono">360px</td></tr>
+    <tr><td class="mono">medium</td><td class="mono">884 ≤ W &lt; 1024（物理 900–1039）</td><td>三栏（侧栏 · 列表 · 编辑）</td><td>自动折叠 60px 图标栏（临时态，不覆盖持久偏好）</td><td class="mono">360px</td></tr>
+    <tr><td class="mono">single</td><td class="mono">W &lt; 884（物理 &lt; 900）</td><td>列表 或 编辑 单视图</td><td>60px 图标栏常驻，可临时展开</td><td class="mono">全宽 − 60</td></tr>
+  </table>
+  <div class="shot">
+    <figure><img src="响应式-宽三栏-1120x700.png" alt="wide"><figcaption>wide 1120×700：三栏并列，侧栏展开。</figcaption></figure>
+    <figure><img src="响应式-中图标栏三栏-900x600.png" alt="medium"><figcaption>medium 900×600：侧栏折叠为图标栏，仍三栏并列。</figcaption></figure>
+    <figure><img src="响应式-单视图列表-860x520.png" alt="single-list"><figcaption>single 860×520（最小窗口）：单视图 · 列表；侧栏保留图标栏可达导航。</figcaption></figure>
+    <figure><img src="响应式-单视图编辑含返回入口-860x520.png" alt="single-edit"><figcaption>single 860×520：点击列表项后切到编辑视图，顶部出现「‹ 列表」返回入口。</figcaption></figure>
+    <figure><img src="响应式-125缩放-单视图.png" alt="125zoom"><figcaption>125% UI 缩放（有效 W=1104/1.25≈883）：自动回落到 single 档；正文无横向滚动条，标题 / 工具栏 / chip 不裁切。</figcaption></figure>
+  </div>
+  <ul>
+    <li>响应式临时折叠（medium/single）与持久偏好严格分离：<code>settings.sidebarCollapsed / sideW / listW</code> 不会被临时态写回；wide→medium→wide 后完整恢复用户偏好。</li>
+    <li>分隔线支持键盘 <code>← → 8px</code>、<code>Shift+← → 24px</code>、<code>Home</code> 复位，新增 <b>双击复位</b>：清除 <code>settings.sideW/listW</code>、同步设置面板、<code>toast</code> 提示。title 明确提示「双击复位」。</li>
+    <li>编辑正文宽度优先（<code>ED_MIN=360</code>），不足时先压列表列（<code>listWidthNow</code>）；列表 min 230 / max 360，侧栏 min 190 / max 260。</li>
+    <li>single 档下 <code>.win-body{overflow:hidden}</code>；列表 / 编辑面板切换：<code>:root[data-tier="single"][data-single="list"|"editor"]</code> 由 CSS 控制显隐。</li>
+    <li>侧栏折叠态：<code>#sideToggle</code>（Ctrl+B）与 <code>.side-search</code>（点击展开并聚焦搜索）为展开入口；<code>nav-item / cat-item / side-foot</code> 全部带 <code>title</code>；single 档新增 <code>#btnBackToList</code>（仅编辑页显示）。</li>
+  </ul>
 </div>
 <script>
 const LIGHT=[['--bg-app','#F2F0EC','主背景 · 列表区'],['--bg-paper','#FFFFFF','纸面 · 编辑区/卡片'],['--bg-side','#EEECE8','侧栏/标题栏'],['--bg-hover','#E9E6E0','悬停底'],['--bg-press','#E2DED6','按下/更深一档'],['--bg-input','#F0EFEA','输入框底（无边框）'],['--bg-search','#EBE9E4','搜索框底'],['--bg-badge','#E7E3DC','徽标/胶囊底'],['--ink','#1A1A1A','标题深墨'],['--ink-body','#2C2C2C','正文'],['--ink-2','#5A564E','中墨 · 图标/次级'],['--ink-3','#6F6A61','辅助信息'],['--ink-faint','#8A857C','极淡 · 图标/装饰'],['--line','#E0DDD6','分割线'],['--line-soft','#E7E3DC','选中卡片边框'],['--line-2','#CDC8BE','强分割/焦点环'],['--accent','#B2563A','陶土红主强调'],['--accent-ink','#8F422C','强调深色'],['--accent-soft','#F3E5DF','强调淡底'],['--accent-star','#C08A4E','收藏实心星（暖琥珀）'],['--accent-pale','rgba(178,86,58,.13)','运行态胶囊底'],['--accent-text','#8F422C','强调态文字'],['--danger','#A8412B','危险（不可逆操作）']];

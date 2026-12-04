@@ -8,12 +8,11 @@
   --list-w:290px;   /* 列表宽 */
   --ed-pad:72px;    /* 编辑区左右内边距 */
 }
-@media (max-width:1079px){
-  :root{--side-w:190px;--list-w:270px;--ed-pad:48px}
-}
-@media (max-width:899px){
-  :root{--side-w:60px;--list-w:250px;--ed-pad:26px}
-}
+/* ── 响应式断点（v1.4.5-p6）：三档布局，由 JS 依据有效布局宽度写入 :root[data-tier] ──
+   wide(≥1040) 三栏完整侧栏 / medium(900–1039) 侧栏折叠为图标栏仍三栏 / single(<900) 单视图（列表或编辑）
+   注意：这里只调内边距，不再用媒体查询强制 --side-w/--list-w，避免覆盖用户手动展开与拖拽宽度 */
+:root[data-tier="medium"]{--ed-pad:48px}
+:root[data-tier="single"]{--ed-pad:40px}
 
 /* ── 顶部导航栏 ── */
 .titlebar{height:46px;flex:none;background:var(--tb-bg);border-bottom:1px solid var(--line);display:flex;align-items:center;padding-left:18px;user-select:none}
@@ -194,6 +193,19 @@ mark.hl{background:var(--accent-soft);color:var(--ink);border-radius:3px;padding
 
 /* ── 编辑区（书页式居中） ── */
 .editor-pane{flex:1;min-width:0;background:var(--bg-paper);position:relative}
+/* ── 单视图模式（v1.4.5-p6）：窗口很窄时列表与编辑区二选一，侧栏保留图标栏可达导航 ── */
+:root[data-tier="single"] .list-pane,
+:root[data-tier="single"] .editor-pane{width:auto;flex:1 1 auto;border-right:0}
+:root[data-tier="single"] #sideSplit,
+:root[data-tier="single"] #listSplit{display:none}
+:root[data-tier="single"] .win-body{overflow:hidden}          /* 单视图彻底杜绝横向溢出 */
+:root[data-tier="single"][data-single="list"] .editor-pane{display:none}
+:root[data-tier="single"][data-single="editor"] .list-pane{display:none}
+/* 单视图编辑页的「返回列表」入口：仅 single 档显示 */
+.editor-back{display:none;align-items:center;gap:3px;margin:0 0 6px;padding:5px 10px 5px 6px;font-size:13px;color:var(--ink-2);background:var(--bg-app);border:1px solid var(--line);border-radius:var(--radius-sm);cursor:pointer;width:max-content}
+.editor-back .ic{width:15px;height:15px}
+.editor-back:hover{background:var(--bg-hover);color:var(--ink)}
+:root[data-tier="single"][data-single="editor"] .editor-back{display:inline-flex}
 .editor-empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;color:var(--ink-3);font-size:14px}
 .editor-empty-glyph{width:76px;height:76px;border-radius:var(--radius);background:var(--bg-app);border:1px dashed var(--line);display:grid;place-items:center;font-size:30px;color:var(--ink-2);opacity:.7}
 /* ── 可拖拽分隔线（侧栏 / 列表宽度）：占真实宽度，不与相邻面板重叠 ── */

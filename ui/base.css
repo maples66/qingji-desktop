@@ -244,6 +244,7 @@ kbd,.mono{font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
 .ic-search{-webkit-mask-image:url(icons/search.svg);mask-image:url(icons/search.svg)}
 .ic-side-collapse{-webkit-mask-image:url(icons/sidebar-collapse.svg);mask-image:url(icons/sidebar-collapse.svg)}
 .ic-side-expand{-webkit-mask-image:url(icons/sidebar-expand.svg);mask-image:url(icons/sidebar-expand.svg)}
+.ic-back{-webkit-mask-image:url(icons/back.svg);mask-image:url(icons/back.svg)}
 .ic-star{-webkit-mask-image:url(icons/star.svg);mask-image:url(icons/star.svg)}
 .ic-star-fill{-webkit-mask-image:url(icons/star-fill.svg);mask-image:url(icons/star-fill.svg)}
 .ic-trash{-webkit-mask-image:url(icons/trash.svg);mask-image:url(icons/trash.svg)}

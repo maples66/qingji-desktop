@@ -232,7 +232,7 @@ namespace QingJiInstaller
     static class Program
     {
         internal const string AppName = "轻记";
-        internal const string Version = "1.4.5-p5";
+        internal const string Version = "1.4.5-p6";
         const string Ident = "com.qingji.desktop";
         const string ExeName = "QingJi.exe";
         const string ResExe = "qingji.exe";

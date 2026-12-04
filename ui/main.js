@@ -6,7 +6,7 @@ const { COLORS, uid, esc, fmtTime, snippet, seedData, migrate, defaultSettings }
 const win = window.Bridge.self();
 
 let notes = [], cats = [], settings = defaultSettings();
-const state = { view: "all", catId: null, activeId: null, search: "", sort: "updated", doneFilter: "all" };
+const state = { view: "all", catId: null, activeId: null, search: "", sort: "updated", doneFilter: "all", singleView: "list" };
 const GEO_PEEK = [62, 104, 23];
 const MODES = [["none", "不设重复"], ["once", "单次截止"], ["daily", "每天"], ["workday", "工作日"], ["weekend", "周末"], ["custom", "自定义星期"], ["monthly", "每月日期"]];
 /* 每种规则的解释文案：说清「这条备忘会不会按周期再来一次」 */
@@ -135,15 +135,36 @@ function resolveTheme() {
   if (window.QD.THEMES.some(x => x.id === t)) return t;
   return systemDark() ? "dark" : "light";
 }
+/* ── 响应式布局档位（v1.4.5-p6）──────────────────────────────────
+   以「有效布局宽度」判定档位：窗口 CSS 宽度除以 UI 缩放比例（style.zoom）。
+   wide ≥1040 三栏完整侧栏；900≤medium<1040 侧栏临时折叠为图标栏仍三栏；<900 single 列表/编辑单视图。
+   railForced / railExpanded 是「响应式临时态」，绝不写回 settings.sidebarCollapsed，保证窗口变宽后恢复用户原有偏好。 */
+let railForced = false;   // 当前是否处于 medium/single（默认折叠侧栏）
+let railExpanded = false; // 临时态下用户是否手动展开图标栏
+function layoutWidth() {
+  const zoom = (settings.uiScale || 100) / 100;
+  const w = window.innerWidth || 1120;
+  return Math.round(w / (zoom || 1));
+}
+function layoutTier() {
+  /* 阈值按 WebView2 CSS 视口 innerWidth 计算：无框窗口带 8px 阴影 → 视口比 OS 窗口小 ~16px。
+     目标物理窗口尺寸断点：wide≥1040、medium 900~1039、single<900 → 折算 innerWidth：wide≥1024、medium 884~1023、single<884 */
+  const W = layoutWidth();
+  return W >= 1024 ? "wide" : (W >= 884 ? "medium" : "single");
+}
+/* 侧栏此刻是否显示为图标栏（响应式临时折叠优先于持久设置，但不覆盖持久设置） */
+function isCollapsedVisual() {
+  if (railForced) return !railExpanded;
+  return !!settings.sidebarCollapsed;
+}
 /* 编辑区正文宽度优先：窗口不够宽时先压缩列表列，不把正文挤成窄列 */
 const ED_MIN = 360;
 function listWidthNow() {
-  const vw = window.innerWidth || 1120;
-  const collapsed = !!settings.sidebarCollapsed;
-  const side = collapsed ? 60 : (settings.sideW || 190);
-  const def = vw >= 1080 ? 290 : (vw >= 900 ? 270 : 250);
+  const vw = layoutWidth();
+  const side = isCollapsedVisual() ? 60 : (settings.sideW || 190);
+  const def = vw >= 1024 ? 290 : 260;                 // single 档由 CSS 接管，这里只服务 wide/medium
   const want = settings.listW || def;
-  const maxList = Math.max(230, vw - side - ED_MIN);
+  const maxList = Math.max(230, vw - side - ED_MIN);  // 先给编辑区留够 ED_MIN
   return Math.max(230, Math.min(want, maxList));
 }
 function applySettings() {
@@ -754,6 +775,7 @@ function renderEditor() {
   $("#editorEmpty").hidden = !!n || state.view === "trash";
   $("#trashBar").hidden = state.view !== "trash";
   document.querySelector(".editor-pane").classList.toggle("trash-mode", state.view === "trash");
+  syncSingle();
   renderTimer();
   if (!n) return;
   /* 无标题模式：直接隐藏标题行，正文即内容 */
@@ -1036,7 +1058,7 @@ setInterval(() => {
 /* 系统通知被点击 → 打开主窗口并定位到该备忘 */
 Bridge.onOpenNote(id => {
   const n = noteById(id); if (!n) return;
-  state.activeId = id; state.view = "all"; state.search = "";
+  state.activeId = id; state.singleView = "editor"; state.view = "all"; state.search = "";
   $("#searchInput").value = "";
   renderAll();
 });
@@ -1047,7 +1069,7 @@ function startDisplayHeartbeat() {
     if (!p || !p.id) return;
     const n = noteById(p.id) || { title: p.title, text: p.text };
     QW.showReminderPopup(n, () => {
-      state.activeId = p.id; state.view = "all"; state.search = "";
+      state.activeId = p.id; state.singleView = "editor"; state.view = "all"; state.search = "";
       const si = $("#searchInput"); if (si) si.value = "";
       renderAll();
     });
@@ -1086,15 +1108,15 @@ function setMode(m) {
   refreshModeButtons();
 }
 
-/* ── 侧栏收起 / 展开（窄窗口自动折叠，但不覆盖用户手动状态） ── */
-let sidebarManual = false;
+/* ── 侧栏收起 / 展开：响应式临时折叠不覆盖用户持久偏好（v1.4.5-p6） ── */
 function applySidebar() {
-  const collapsed = !!settings.sidebarCollapsed;
+  const collapsed = isCollapsedVisual();
   const el = $("#sidebar");
   const wasCollapsed = el.classList.contains("collapsed");
   el.classList.toggle("collapsed", collapsed);
   const ic = $("#sideToggle .ic"); if (ic) ic.className = "ic " + (collapsed ? "ic-side-expand" : "ic-side-collapse");
-  $("#sideToggle").title = collapsed ? "展开侧栏 (Ctrl+B)" : "收起侧栏 (Ctrl+B)";
+  const tg = $("#sideToggle");
+  if (tg) { tg.title = collapsed ? "展开侧栏 (Ctrl+B)" : "收起侧栏 (Ctrl+B)"; tg.setAttribute("aria-expanded", String(!collapsed)); }
   /* 展开过程中先不显示文字：侧栏宽度是渐变的，过渡途中文字会被挤成竖排 */
   if (wasCollapsed && !collapsed) {
     el.classList.add("sidebar-widen");
@@ -1102,32 +1124,42 @@ function applySidebar() {
     el._widenT = setTimeout(() => el.classList.remove("sidebar-widen"), 220);
   }
 }
+/* 单视图当前显示哪一栏（list / editor）：写入 :root[data-single] 供 CSS 显隐 */
+function syncSingle() {
+  const showEditor = layoutTier() === "single" && !!state.activeId && state.singleView === "editor";
+  document.documentElement.dataset.single = showEditor ? "editor" : "list";
+}
 function applyResponsive() {
-  const narrow = window.innerWidth <= 899;
-  const el = $("#sidebar");
-  if (narrow && !sidebarManual) {
-    if (!el.classList.contains("collapsed")) { el.classList.add("collapsed"); const ic = $("#sideToggle .ic"); if (ic) ic.className = "ic ic-side-expand"; $("#sideToggle").title = "展开侧栏 (Ctrl+B)"; }
-  } else if (!narrow) {
-    sidebarManual = false;
-    applySidebar();
-  }
-  /* 窗口尺寸变化时重新分配三栏：正文宽度优先 */
+  const tier = layoutTier();
+  document.documentElement.dataset.tier = tier;
+  railForced = tier !== "wide";
+  if (tier === "wide") railExpanded = false;   // 回到宽档：交还给用户的持久偏好
+  applySidebar();
   applySettings();
   fitChips();
+  syncSingle();
 }
 function toggleSidebar() {
-  sidebarManual = true;
-  settings.sidebarCollapsed = !settings.sidebarCollapsed;
-  applySidebar(); persistSettings(true);
+  if (railForced) railExpanded = !railExpanded;                       // 临时档只切临时展开态，不写设置
+  else { settings.sidebarCollapsed = !settings.sidebarCollapsed; persistSettings(true); }
+  applySidebar(); applySettings();
 }
-/* 收起态点搜索图标：展开侧栏并聚焦搜索框（保证搜索始终可达） */
+/* 收起态点搜索图标：展开侧栏并聚焦搜索框（保证搜索始终可达；临时档不写持久设置） */
 $(".side-search").addEventListener("click", () => {
-  if (!settings.sidebarCollapsed) { $("#searchInput").focus(); return; }
-  settings.sidebarCollapsed = false;
-  applySidebar(); persistSettings(true);
+  if (!isCollapsedVisual()) { $("#searchInput").focus(); return; }
+  if (railForced) railExpanded = true;
+  else { settings.sidebarCollapsed = false; persistSettings(true); }
+  applySidebar(); applySettings();
   setTimeout(() => { try { $("#searchInput").focus(); } catch {} }, 220);
 });
+/* 单视图「返回列表」：切回列表栏 */
+function backToList() {
+  state.singleView = "list"; syncSingle();
+  const li = $("#noteList .note-item[data-id=\"" + state.activeId + "\"]");
+  if (li) li.scrollIntoView({ block: "nearest" });
+}
 $("#sideToggle").onclick = toggleSidebar;
+if ($("#btnBackToList")) $("#btnBackToList").onclick = backToList;
 addEventListener("resize", applyResponsive);
 
 /* ── 键盘可达性：↑↓ 选择、Enter 打开、Space 完成、Esc 关闭弹窗/清空搜索 ── */
@@ -1152,7 +1184,7 @@ document.addEventListener("keydown", e => {
   } else if (e.key === " " && idx >= 0 && state.view !== "trash") {
     e.preventDefault(); toggleDone(arr[idx].id);
   } else if (e.key === "Enter" && idx >= 0) {
-    e.preventDefault(); $("#edTitle").focus();
+    e.preventDefault(); state.singleView = "editor"; syncSingle(); $("#edTitle").focus();
   }
 });
 
@@ -1178,17 +1210,28 @@ function bindSplit(el, paneSel, key, min, max) {
     drag = false; el.classList.remove("dragging"); document.body.classList.remove("resizing");
     persistSettings(true);
   });
-  /* 键盘：← → 每次 8px，Shift 每次 24px */
+  /* 键盘：← → 每次 8px，Shift 每次 24px；Home 或双击复位为默认宽度 */
   el.addEventListener("keydown", e => {
     const step = e.shiftKey ? 24 : 8;
     const pane = $(paneSel); if (!pane) return;
     const cur = settings[key] || Math.round(pane.getBoundingClientRect().width);
     if (e.key === "ArrowLeft") { settings[key] = Math.max(min, cur - step); e.preventDefault(); }
     else if (e.key === "ArrowRight") { settings[key] = Math.min(max, cur + step); e.preventDefault(); }
+    else if (e.key === "Home") { resetSplit(key); e.preventDefault(); return; }
     else return;
     document.documentElement.style.setProperty(key === "listW" ? "--list-w" : "--side-w", settings[key] + "px");
     persistSettings(true);
   });
+  /* 双击分隔线：恢复该列默认宽度（清除用户拖拽记忆） */
+  el.addEventListener("dblclick", () => resetSplit(key));
+}
+function resetSplit(key) {
+  settings[key] = null;
+  const inp = key === "listW" ? $("#setListW") : $("#setSideW");
+  if (inp) inp.value = "";
+  applySettings();
+  persistSettings(true);
+  toast(key === "listW" ? "列表宽度已复位" : "侧栏宽度已复位");
 }
 bindSplit($("#sideSplit"), ".sidebar", "sideW", 190, 260);
 bindSplit($("#listSplit"), ".list-pane", "listW", 230, 360);
@@ -1393,7 +1436,7 @@ async function newNote() {
   } catch {}
   notes.unshift(n);
   if (state.view === "fav" || state.view === "trash" || state.view === "freq") state.view = "all";
-  state.activeId = n.id; state.search = ""; $("#searchInput").value = "";
+  state.activeId = n.id; state.singleView = "editor"; state.search = ""; $("#searchInput").value = "";
   persist(true); renderAll();
   if (n.untitled) { focusEditorEnd(); } else { $("#edTitle").focus(); }
   toast(n.untitled ? "已进入无标题备忘，直接写正文即可" : "已新建备忘，输入标题即可开始记录");
@@ -1440,7 +1483,7 @@ $("#noteList").addEventListener("click", e => {
   const li = e.target.closest(".note-item"); if (!li) return;
   /* 切走前先记下当前备忘的正文滚动位置 */
   if (state.activeId && state.activeId !== li.dataset.id) rememberScroll(state.activeId, $("#edBody").scrollTop);
-  state.activeId = li.dataset.id; renderList(); renderEditor();
+  state.activeId = li.dataset.id; state.singleView = "editor"; renderList(); renderEditor();
 });
 /* 列表备忘右键菜单：置顶 / 收藏 / 完成 / 回收站 */
 $("#noteList").addEventListener("contextmenu", e => {
@@ -2355,7 +2398,7 @@ async function cloudlessReload() {
     const d = window.QD.migrateData(await Bridge.load());
     notes = d.notes; cats = d.cats;
     const cfg = await Bridge.configLoad();
-    if (cfg) { settings = window.QD.migrateSettings(cfg); applySettings(); refreshModeButtons(); applySidebar(); }
+    if (cfg) { settings = window.QD.migrateSettings(cfg); applySettings(); refreshModeButtons(); applyResponsive(); }
   } catch {}
   renderAll();
 }
@@ -2431,7 +2474,7 @@ Bridge.onChange(async raw => {
 Bridge.onConfigChanged(cfg => {
   try {
     settings = window.QD.migrateSettings(cfg);
-    applySettings(); refreshModeButtons(); applySidebar(); renderAll();
+    applySettings(); refreshModeButtons(); applyResponsive(); renderAll();
   } catch {}
 });
 /* 模式变化（含浮窗内 ✕ 关闭）实时同步按钮状态，避免需要点两次 */
@@ -2445,7 +2488,7 @@ function pickPending() {
     localStorage.removeItem("qingji.editNote");
     const focusTitle = localStorage.getItem("qingji.focusTitle") === "1";
     if (focusTitle) localStorage.removeItem("qingji.focusTitle");
-    state.view = "all"; state.search = ""; $("#searchInput").value = ""; state.activeId = id;
+    state.view = "all"; state.search = ""; $("#searchInput").value = ""; state.activeId = id; state.singleView = "editor";
     renderAll();
     requestAnimationFrame(() => {
       if (focusTitle) { const t = $("#edTitle"); t.focus(); t.select(); }
@@ -2495,7 +2538,7 @@ addEventListener("focus", () => { refreshModeButtons(); });
   settings = window.QD.migrateSettings(cfg);
   applySettings();
   refreshModeButtons();
-  applySidebar();
+  applyResponsive();
   /* 顶部班次倒计时（可在设置里启用；点击设置上下班时间） */
   QW.mountWorkClock($("#tbClock"), {
     get: () => settings.workClock,

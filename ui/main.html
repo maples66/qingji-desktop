@@ -24,7 +24,7 @@
     </div>
   </header>
 
-  <div class="win-body">
+    <div class="win-body">
     <aside class="sidebar" id="sidebar" aria-label="导航">
       <div class="side-top"><button id="sideToggle" class="side-toggle" title="收起 / 展开侧栏 (Ctrl+B)"><i class="ic ic-side-collapse"></i></button></div>
       <div class="side-search">
@@ -54,7 +54,7 @@
       </footer>
     </aside>
 
-    <div class="v-split" id="sideSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整侧栏宽度" title="拖动调整侧栏宽度（← → 微调）"></div>
+    <div class="v-split" id="sideSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整侧栏宽度，双击复位" title="拖动调整侧栏宽度（← → 微调，双击复位默认）"></div>
 
     <div class="list-pane" aria-label="备忘列表">
       <div class="list-head"><span id="listTitle">全部备忘录</span>
@@ -80,7 +80,7 @@
       </div>
     </div>
 
-    <div class="v-split" id="listSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整列表宽度" title="拖动调整列表宽度（← → 微调）"></div>
+    <div class="v-split" id="listSplit" tabindex="0" role="separator" aria-orientation="vertical" aria-label="拖动或用左右方向键调整列表宽度，双击复位" title="拖动调整列表宽度（← → 微调，双击复位默认）"></div>
 
     <main class="editor-pane" aria-label="备忘编辑区">
       <div class="editor-empty" id="editorEmpty">
@@ -88,6 +88,8 @@
         <p>选择一条备忘，或 <button class="btn-mini js-new">新建备忘</button></p>
       </div>
       <div class="editor" id="editor" hidden>
+        <!-- 单视图（窄窗口）专用：返回列表入口，仅 :root[data-tier="single"] 时可见 -->
+        <button class="editor-back" id="btnBackToList" type="button" title="返回备忘列表" aria-label="返回备忘列表"><i class="ic ic-back"></i><span>列表</span></button>
         <!-- ① 标题区：最强视觉层级 -->
         <input id="edTitle" class="ed-title" placeholder="备忘标题" autocomplete="off">
         <!-- ② 弱化元信息区：更新/创建合并为一行次级文字；右侧为可执行操作（置顶/收藏/删除） -->
