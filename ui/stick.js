@@ -174,7 +174,7 @@ function resolveTheme(mode) {
 function render() {
   $("#sCount").textContent = QW.undone(notes).length + " 条";
   const n = readId && notes.find(x => x.id === readId && !x.deleted);
-  if (n) QW.renderEditMini($("#sBody"), n, cats, { onSave: () => { persist(true); render(); }, onBack: () => { readId = null; render(); } });
+  if (n) QW.renderEditMini($("#sBody"), n, cats, { onSave: () => { persist(true); render(); }, onBack: () => { readId = null; render(); }, onAttr: (attr, note) => { Bridge.showMain(); localStorage.setItem('qingji.editNote', note.id); } });
   else renderList($("#sBody"), notes, cats, "还没有备忘", { ctx: "stick", compact: (settings.listDensity || "standard") === "compact" });
 }
 function toggleDone(id) {

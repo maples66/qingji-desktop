@@ -67,11 +67,23 @@ html,body{background:transparent}
 .me-btn:active{background:var(--bg-press)}
 .me-btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 .me-btn.on{color:var(--accent);background:var(--accent-soft)}
-.me-more{margin-left:auto}
-.me-body{flex:1;min-height:0;overflow:auto;font-size:13px;line-height:1.7;color:var(--ink-body);padding:8px 0;outline:none;white-space:pre-wrap;word-break:break-all;-webkit-user-modify:read-write-plaintext-only}
+.me-chips{margin-left:auto;display:inline-flex;gap:2px}
+.me-chip{width:28px;height:28px;border-radius:var(--radius-sm);display:inline-grid;place-items:center;background:transparent;border:0;color:var(--ink-3);cursor:pointer;transition:color var(--t-fast),background var(--t-fast)}
+.me-chip .ic{width:15px;height:15px}
+.me-chip:hover{background:var(--bg-hover);color:var(--ink)}
+.me-chip.on{color:var(--accent);background:var(--accent-pale)}
+.me-body{flex:1;min-height:0;overflow:auto;font-size:13px;line-height:1.7;color:var(--ink-body);padding:8px 0;outline:none;white-space:pre-wrap;word-break:break-all}
 .me-body:focus{outline:none}
 .me-body code{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;background:var(--bg-badge);border-radius:3px;padding:0 4px}
 .me-body blockquote{border-left:3px solid var(--accent);padding-left:8px;color:var(--ink-2);margin:4px 0}
+/* 分点勾选框（与主界面 .ed-edit .ck 同语义） */
+.me-body .ln{min-height:1.5em}
+.me-body .ln.todo{display:flex;align-items:flex-start;gap:0}
+.me-body .ln.todo .ck{display:inline-block;flex:none;vertical-align:-3px;width:18px;height:18px;margin-right:9px;margin-top:1px;border-radius:50%;border:1.6px solid var(--line-2);background:transparent;cursor:pointer;position:relative;transition:border-color var(--t-fast),background var(--t-fast)}
+.me-body .ln.todo .ck:hover{border-color:var(--accent)}
+.me-body .ln.todo.done .ck{background:var(--accent);border-color:var(--accent)}
+.me-body .ln.todo.done .ck::after{content:"";position:absolute;left:5.5px;top:2.5px;width:5px;height:10px;border:solid var(--accent-contrast);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.me-body .ln.todo.done{color:var(--ink-3);text-decoration:line-through}
 
 /* ── 备忘面板 ── */
 #panel{

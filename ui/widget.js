@@ -161,35 +161,91 @@
   }
   /* ── 浮窗 / 钉屏 内联编辑视图（v1.4.5-alpha8）──
      与主界面相同效果的编辑，但因窗口小只显示图标 + tooltip；
-     空间不够时多余功能自动收进「⋯」菜单（与主界面 fitChips 同思路）。
-     opts: { onSave(note) } —— 编辑停止时回调保存 */
+     空间足够时全部按钮直接显示，不做收纳。
+     分点 `- [ ]` 渲染为可点击勾选框（与主界面 .ck 一致）。
+     频次 / 提醒 / 计时器 chip 也在工具栏旁直接显示。
+     opts: { onSave(note), onBack() } */
   function renderEditMini(target, n, cats, opts) {
     opts = opts || {};
     const cat = n.catId ? cats.find(c => c.id === n.catId) : null;
     const meta = `${fmtTime(n.updated)}${cat ? ' · ' + esc(cat.name) : ''}${isRepeating(n.freq) ? ' · ' + freqSummary(n) : ''}`;
+    /* 工具栏：全部按钮直接显示 */
+    const toolbar = `<div class="me-toolbar" role="toolbar" aria-label="格式工具">
+      <button class="me-btn" data-cmd="bold" title="加粗" aria-label="加粗"><i class="ic ic-format-bold"></i></button>
+      <button class="me-btn" data-cmd="italic" title="斜体" aria-label="斜体"><i class="ic ic-format-italic"></i></button>
+      <button class="me-btn" data-cmd="underline" title="下划线" aria-label="下划线"><i class="ic ic-format-underline"></i></button>
+      <button class="me-btn" data-cmd="strike" title="删除线" aria-label="删除线"><i class="ic ic-format-strike"></i></button>
+      <button class="me-btn" data-cmd="todo" title="分点（任务列表）" aria-label="分点"><i class="ic ic-list-check"></i></button>
+      <button class="me-btn" data-cmd="quote" title="引用" aria-label="引用"><i class="ic ic-format-quote"></i></button>
+      <button class="me-btn" data-cmd="code" title="行内代码" aria-label="行内代码"><i class="ic ic-format-code"></i></button>
+      <button class="me-btn" data-cmd="clear" title="清除格式" aria-label="清除格式"><i class="ic ic-format-clear"></i></button>
+      <span class="me-chips">
+        <button class="me-chip" data-attr="freq" title="${isRepeating(n.freq) ? freqSummary(n) : '设置频次'}"><i class="ic ic-nav-repeat"></i></button>
+        <button class="me-chip" data-attr="remind" title="${remindOn(n) ? '提醒已开启' : '设置提醒'}"><i class="ic ic-bell"></i></button>
+        <button class="me-chip${n.timer && n.timer.added ? ' on' : ''}" data-attr="timer" title="${n.timer && n.timer.added ? '计时器' : '开启计时器'}"><i class="ic ic-timer"></i></button>
+      </span>
+    </div>`;
     target.innerHTML = `<div class="me-wrap">
       <div class="me-head"><button class="back" data-back="1"><i class="ic ic-side-collapse"></i></button>
         <input class="me-title" value="${esc(n.title || '')}" placeholder="备忘标题" spellcheck="false">
         ${doneBox(n, "read")}</div>
       <div class="me-meta">${meta}</div>
-      <div class="me-toolbar" role="toolbar" aria-label="格式工具">
-        <button class="me-btn" data-cmd="bold" title="加粗 (Ctrl+B)" aria-label="加粗"><i class="ic ic-format-bold"></i></button>
-        <button class="me-btn" data-cmd="italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i class="ic ic-format-italic"></i></button>
-        <button class="me-btn" data-cmd="underline" title="下划线 (Ctrl+U)" aria-label="下划线"><i class="ic ic-format-underline"></i></button>
-        <button class="me-btn" data-cmd="strike" data-prio="low" title="删除线" aria-label="删除线"><i class="ic ic-format-strike"></i></button>
-        <button class="me-btn" data-cmd="todo" data-prio="low" title="分点（任务列表）" aria-label="分点"><i class="ic ic-list-check"></i></button>
-        <button class="me-btn me-more" data-role="more" title="更多格式" aria-haspopup="true" aria-label="更多格式"><i class="ic ic-more"></i></button>
-      </div>
-      <div class="me-body" contenteditable="true" spellcheck="false" aria-label="正文">${n.text || ''}</div>
+      ${toolbar}
+      <div class="me-body ed-edit" contenteditable="true" spellcheck="false" aria-label="正文"></div>
     </div>`;
-    /* 绑定编辑事件 */
+    /* 渲染正文为带 .ln / .ck 的结构（与主界面 setEditorBody 同语义） */
     const body = target.querySelector('.me-body');
+    function renderBody(text) {
+      body.innerHTML = '';
+      String(text || '').split('\n').forEach(line => {
+        const td = line.match(/^([-*])\s+\[([ xX])\]\s?(.*)$/);
+        if (td) {
+          const d = document.createElement('div'); d.className = 'ln todo' + (td[2] !== ' ' ? ' done' : '');
+          const ck = document.createElement('span'); ck.className = 'ck'; ck.setAttribute('contenteditable', 'false');
+          ck.setAttribute('role', 'checkbox'); ck.dataset.d = td[2] !== ' ' ? '1' : '0'; ck.title = td[2] !== ' ' ? '标记未完成' : '标记完成';
+          d.appendChild(ck);
+          const t = document.createElement('span'); t.textContent = td[3] || ''; d.appendChild(t);
+          body.appendChild(d);
+        } else {
+          const d = document.createElement('div'); d.className = 'ln'; d.textContent = line; body.appendChild(d);
+        }
+      });
+      if (!body.childNodes.length) { const d = document.createElement('div'); d.className = 'ln'; d.innerHTML = '<br>'; body.appendChild(d); }
+    }
+    renderBody(n.text);
+    /* 点击 .ck 切换勾选 */
+    body.addEventListener('click', e => {
+      const ck = e.target.closest('.ck');
+      if (!ck) return;
+      const done = ck.dataset.d !== '1';
+      ck.dataset.d = done ? '1' : '0'; ck.title = done ? '标记未完成' : '标记完成';
+      ck.closest('.ln').classList.toggle('done', done);
+      scheduleSave();
+    });
+    /* 序列化：.ln.todo → `- [ ]` / `- [x]`，其余 → 纯文本 */
+    function serializeBody() {
+      const parts = [];
+      Array.from(body.childNodes).forEach(node => {
+        if (node.nodeType === 3) { const t = node.textContent; if (t) parts.push(t); return; }
+        if (node.nodeName === 'BR') { parts.push(''); return; }
+        if (node.nodeType === 1) {
+          if (node.classList.contains('todo')) {
+            const txt = (node.querySelector('span:not(.ck)') || {}).textContent || '';
+            parts.push(node.classList.contains('done') ? '- [x] ' + txt : '- [ ] ' + txt);
+          } else {
+            parts.push(node.textContent || '');
+          }
+        }
+      });
+      return parts.join('\n');
+    }
+    /* 自动保存 */
     const titleEl = target.querySelector('.me-title');
     let saveT = null;
     function scheduleSave() {
       clearTimeout(saveT);
       saveT = setTimeout(() => {
-        n.text = body.innerText || body.textContent || '';
+        n.text = serializeBody();
         n.title = titleEl.value;
         n.updated = Date.now(); n.rev = (n.rev || 0) + 1;
         if (opts.onSave) opts.onSave(n);
@@ -201,18 +257,12 @@
     target.querySelector('.me-toolbar').addEventListener('click', e => {
       const btn = e.target.closest('[data-cmd]');
       if (btn) { execFormat(btn.dataset.cmd, body); return; }
-      const more = e.target.closest('[data-role="more"]');
-      if (more) {
-        openMenu(more, [
-          { key: 'quote', label: '引用', run: () => execFormat('quote', body) },
-          { key: 'code', label: '行内代码', run: () => execFormat('code', body) },
-          { key: 'clear', label: '清除格式', run: () => execFormat('clear', body) }
-        ]);
-      }
+      const chip = e.target.closest('[data-attr]');
+      if (chip && opts.onAttr) opts.onAttr(chip.dataset.attr, n);
     });
     /* 返回 / 完成切换 */
     target.querySelector('[data-back]')?.addEventListener('click', () => {
-      scheduleSave(); if (opts.onBack) opts.onBack();
+      n.text = serializeBody(); if (opts.onBack) opts.onBack();
     });
     target.querySelector('.done-box')?.addEventListener('click', () => {
       const done = effectiveDone(n);
@@ -221,7 +271,6 @@
       if (opts.onSave) opts.onSave(n);
       if (opts.onBack) opts.onBack();
     });
-    /* 自动聚焦正文 */
     setTimeout(() => { try { body.focus(); } catch {} }, 80);
   }
   /* 浮窗 / 钉屏 内联格式命令（与主界面 execCommand 同语义） */
