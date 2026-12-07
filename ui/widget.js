@@ -159,6 +159,97 @@
       </div>`;
     }).join("") || `<p class="pempty">${emptyText || "暂无备忘，输入即可速记"}</p>`;
   }
+  /* ── 浮窗 / 钉屏 内联编辑视图（v1.4.5-alpha8）──
+     与主界面相同效果的编辑，但因窗口小只显示图标 + tooltip；
+     空间不够时多余功能自动收进「⋯」菜单（与主界面 fitChips 同思路）。
+     opts: { onSave(note) } —— 编辑停止时回调保存 */
+  function renderEditMini(target, n, cats, opts) {
+    opts = opts || {};
+    const cat = n.catId ? cats.find(c => c.id === n.catId) : null;
+    const meta = `${fmtTime(n.updated)}${cat ? ' · ' + esc(cat.name) : ''}${isRepeating(n.freq) ? ' · ' + freqSummary(n) : ''}`;
+    target.innerHTML = `<div class="me-wrap">
+      <div class="me-head"><button class="back" data-back="1"><i class="ic ic-side-collapse"></i></button>
+        <input class="me-title" value="${esc(n.title || '')}" placeholder="备忘标题" spellcheck="false">
+        ${doneBox(n, "read")}</div>
+      <div class="me-meta">${meta}</div>
+      <div class="me-toolbar" role="toolbar" aria-label="格式工具">
+        <button class="me-btn" data-cmd="bold" title="加粗 (Ctrl+B)" aria-label="加粗"><i class="ic ic-format-bold"></i></button>
+        <button class="me-btn" data-cmd="italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i class="ic ic-format-italic"></i></button>
+        <button class="me-btn" data-cmd="underline" title="下划线 (Ctrl+U)" aria-label="下划线"><i class="ic ic-format-underline"></i></button>
+        <button class="me-btn" data-cmd="strike" data-prio="low" title="删除线" aria-label="删除线"><i class="ic ic-format-strike"></i></button>
+        <button class="me-btn" data-cmd="todo" data-prio="low" title="分点（任务列表）" aria-label="分点"><i class="ic ic-list-check"></i></button>
+        <button class="me-btn me-more" data-role="more" title="更多格式" aria-haspopup="true" aria-label="更多格式"><i class="ic ic-more"></i></button>
+      </div>
+      <div class="me-body" contenteditable="true" spellcheck="false" aria-label="正文">${n.text || ''}</div>
+    </div>`;
+    /* 绑定编辑事件 */
+    const body = target.querySelector('.me-body');
+    const titleEl = target.querySelector('.me-title');
+    let saveT = null;
+    function scheduleSave() {
+      clearTimeout(saveT);
+      saveT = setTimeout(() => {
+        n.text = body.innerText || body.textContent || '';
+        n.title = titleEl.value;
+        n.updated = Date.now(); n.rev = (n.rev || 0) + 1;
+        if (opts.onSave) opts.onSave(n);
+      }, 600);
+    }
+    body.addEventListener('input', scheduleSave);
+    titleEl.addEventListener('input', scheduleSave);
+    /* 格式命令 */
+    target.querySelector('.me-toolbar').addEventListener('click', e => {
+      const btn = e.target.closest('[data-cmd]');
+      if (btn) { execFormat(btn.dataset.cmd, body); return; }
+      const more = e.target.closest('[data-role="more"]');
+      if (more) {
+        openMenu(more, [
+          { key: 'quote', label: '引用', run: () => execFormat('quote', body) },
+          { key: 'code', label: '行内代码', run: () => execFormat('code', body) },
+          { key: 'clear', label: '清除格式', run: () => execFormat('clear', body) }
+        ]);
+      }
+    });
+    /* 返回 / 完成切换 */
+    target.querySelector('[data-back]')?.addEventListener('click', () => {
+      scheduleSave(); if (opts.onBack) opts.onBack();
+    });
+    target.querySelector('.done-box')?.addEventListener('click', () => {
+      const done = effectiveDone(n);
+      n.done = !done; n.doneAt = n.done ? Date.now() : null;
+      applyDoneToText(n); touchNote(n);
+      if (opts.onSave) opts.onSave(n);
+      if (opts.onBack) opts.onBack();
+    });
+    /* 自动聚焦正文 */
+    setTimeout(() => { try { body.focus(); } catch {} }, 80);
+  }
+  /* 浮窗 / 钉屏 内联格式命令（与主界面 execCommand 同语义） */
+  function execFormat(cmd, body) {
+    body.focus();
+    switch (cmd) {
+      case 'bold': document.execCommand('bold'); break;
+      case 'italic': document.execCommand('italic'); break;
+      case 'underline': document.execCommand('underline'); break;
+      case 'strike': document.execCommand('strikeThrough'); break;
+      case 'quote': document.execCommand('formatBlock', false, 'blockquote'); break;
+      case 'code': {
+        const sel = window.getSelection();
+        if (sel && sel.toString()) document.execCommand('insertHTML', false, '<code>' + esc(sel.toString()) + '</code>');
+        break;
+      }
+      case 'clear': document.execCommand('removeFormat'); break;
+      case 'todo': {
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount) return;
+        const line = sel.getRangeAt(0).startContainer.textContent || '';
+        const prefix = line.match(/^\s*[-*]\s+\[[ xX]\]/) ? '' : '- [ ] ';
+        if (prefix) document.execCommand('insertText', false, prefix);
+        break;
+      }
+    }
+  }
+  /* 阅读视图（只读，用于不需要编辑的场景） */
   function renderRead(target, n, cats = []) {
     target.innerHTML = `<div class="rh"><button class="back" data-back="1"><i class="ic ic-side-collapse"></i> 返回</button>
       <div class="rt">${esc(n.title) || "（无标题）"}</div>${doneBox(n, "read")}</div>
@@ -824,6 +915,7 @@
     workClockInfo, mountWorkClock,
     timerOf, timerRunning, fmtElapsed, timerChip, timerControls, startTimerFloat, endTimerFloat, confirmAsk, timerAction, reloadFromDisk, refreshTimerChips,
     NOTIFY_MODES, dueReminders, previousOccurrence, toastMsg, showReminderPopup, startReminderWatcher, applyDoneToText,
+    renderEditMini, execFormat,
     enableAltDrag, bindQuickSave, bindPastePlain, applyResolved
   };
 })();

@@ -12,14 +12,15 @@
     <span class="g-glyph" aria-hidden="true"><i class="ic ic-logo"></i></span>
     <span class="g-count" id="gCount">0</span>
   </button>
-  <div id="card" aria-label="最近一条备忘预览">
-    <!-- v1.4.5-alpha8：小浮窗卡片精简——默认只显示「最近/选中备忘」的标题与摘要，
-         不再有多行工具栏；整张卡就是一个点击进入完整面板的热区 -->
-    <div class="cc" id="cCard">
-      <div class="cc-title" id="ccTitle">（还没有备忘）</div>
-      <div class="cc-summary" id="ccSummary">打开面板速记一条</div>
-      <div class="cc-hint" id="ccHint">点击查看全部 →</div>
+  <div id="card">
+    <div class="ch"><span class="ch-t">最近备忘</span>
+      <span class="ch-sp">
+        <button class="ch-ic" id="toHost" title="打开主界面"><i class="ic ic-expand"></i></button>
+        <button class="ch-ic" id="hideBtn" title="收起悬浮窗"><i class="ic ic-btn-close"></i></button>
+      </span>
     </div>
+    <ul class="plist" id="cList"></ul>
+    <div class="cfoot"><button class="copen" id="openPanel">查看我的备忘<i class="ic ic-side-expand"></i></button></div>
   </div>
   <div id="panel">
     <div class="ph"><span class="ph-t"><span class="ph-g"><i class="ic ic-logo"></i></span>轻记 · 备忘</span>
@@ -27,7 +28,6 @@
       <button class="ph-x" id="panelHome" title="返回主界面" aria-label="返回主界面"><i class="ic ic-expand"></i></button>
       <button class="ph-x" id="panelX" title="关闭备忘，退回侧边半露" aria-label="关闭"><i class="ic ic-btn-close"></i></button></div>
     <div class="pb" id="pBody"></div>
-    <div class="pf"><textarea id="quick" rows="1" placeholder="输入内容，回车速记（Shift+Enter 换行）" aria-label="速记输入框，回车保存，Shift+Enter 换行"></textarea><span class="pf-tip" id="qTip">回车保存</span></div>
   </div>
   <div id="tip" class="toast"></div>
 </div>

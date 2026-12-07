@@ -25,3 +25,7 @@ desktop.ini
 # 发布产物校验清单（由 publish-binaries.ps1 生成，只进 binaries 分支）
 release/SHA256SUMS.txt
 
+
+.tmp-p*shot/
+.tmp-p*diag/
+.tmp-p*edit/

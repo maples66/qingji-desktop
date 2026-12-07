@@ -9,7 +9,7 @@ const root = $("#p");
 const GEO = {
   hidden: [62, 104, 23],
   peek:   [62, 104, 23],
-  card:   [260, 132, 0],   /* v1.4.5-alpha8：单条最近备忘预览卡片，紧凑，不再多行工具栏 */
+  card:   [318, 344, 0],
   panel:  [408, 620, 0]
 };
 
@@ -47,7 +47,7 @@ function setState(s, force) {
   clearTimeout(collapseT);
   state = s; root.dataset.state = s;
   applyGeo();
-  if (s === "panel") { render(); setTimeout(() => { try { $("#quick").focus(); } catch {} }, 120); }
+  if (s === "panel") { render(); }
 }
 function wanted() {              /* 悬浮窗是否应出现：模式为 dock + 总开关 + 仅桌面判定 */
   const onlyDesk = settings.floatOnlyDesktop;
@@ -107,30 +107,8 @@ document.addEventListener("contextmenu", e => {
 });
 
 /* ── 渲染 ── */
-function renderCardPreview() {
-  /* v1.4.5-alpha8：卡片只显示一条「最近/选中」备忘的标题 + 摘要 + 计数提示；
-     整张卡是一个点击热区（点击展开完整面板），没有多行工具栏 */
-  const arr = QW.undone(notes);
-  const top = arr[0];
-  const titleEl = $("#ccTitle"), sumEl = $("#ccSummary"), hintEl = $("#ccHint");
-  if (!top) {
-    titleEl.textContent = "还没有备忘";
-    sumEl.textContent = "点击展开面板速记一条";
-    hintEl.hidden = true;
-    return;
-  }
-  const unt = !!top.untitled;
-  const title = unt ? "" : (top.title || "");
-  const firstLine = (top.text || "").split("\n").map(s => s.trim()).filter(Boolean)[0] || "";
-  titleEl.textContent = unt ? (firstLine || "（无标题）") : (title || "（无标题）");
-  sumEl.textContent = unt ? ((top.text || "").split("\n").slice(1).join(" ").slice(0, 60) || "点击展开面板查看详情") : snippet(top.text, 60);
-  const n = arr.length;
-  hintEl.hidden = false;
-  hintEl.textContent = n > 1 ? `还有 ${n - 1} 条待办 · 点击查看全部 →` : "点击查看完整面板 →";
-}
 function itemHtml(n) {
   const done = QW.effectiveDone(n);
-  /* 置顶：与主界面一致的红色描边标签 */
   const pinTag = n.pinned ? '<span class="pl-pin">置顶</span>' : "";
   const unt = !!n.untitled;
   return `<li class="pitem ${done ? "is-done" : ""}" data-open="${n.id}" style="--nc:${n.color || "var(--blue)"}">
@@ -140,10 +118,17 @@ function itemHtml(n) {
 function render() {
   const arr = QW.undone(notes);
   $("#gCount").textContent = arr.length;
-  renderCardPreview();
+  const CARD_MAX = 4;
+  const shown = arr.slice(0, CARD_MAX);
+  $("#cList").innerHTML = shown.map(itemHtml).join("") || `<li class="pempty">还没有备忘，打开面板速记一条</li>`;
+  const more = arr.length - shown.length;
+  let moreEl = document.querySelector("#cMore");
+  if (!moreEl) { moreEl = document.createElement("li"); moreEl.id = "cMore"; moreEl.className = "pempty"; $("#cList").parentNode.appendChild(moreEl); }
+  moreEl.textContent = more > 0 ? `还有 ${more} 条未完成…` : "";
+  moreEl.hidden = !(more > 0);
   if (state === "panel") {
     const r = readId && notes.find(x => x.id === readId && !x.deleted);
-    if (r) renderRead($("#pBody"), r, cats);
+    if (r) QW.renderEditMini($("#pBody"), r, cats, { onSave: () => { persist(true); render(); }, onBack: () => { readId = null; render(); } });
     else renderList($("#pBody"), notes, cats, "暂无待办；已完成的备忘可在主界面查看", { ctx: "panel", compact: (settings.listDensity || "standard") === "compact" });
   }
 }
@@ -157,14 +142,12 @@ function toggleDone(id) {
   persist(true); render();
 }
 
-/* ── 悬停交互：碰到 → 单条摘要卡片；点击 → 展开完整面板 ── */
+/* ── 悬停交互：碰到卡片预览，点击展开面板 ── */
 let expandT = null;
-let previewOpen = false;   /* true = 悬停展开的预览态，离开即收起 */
+let previewOpen = false;
 $("#grip").addEventListener("pointerenter", () => {
   if (state !== "peek") return;
   clearTimeout(expandT);
-  /* v1.4.5-alpha8：悬停只显示「最近一条备忘」的紧凑摘要卡，不再直接展开完整面板；
-     避免默认视图出现多行工具栏，用户想再看全部就点击卡片 */
   expandT = setTimeout(() => { if (state === "peek") { previewOpen = true; setState("card"); } }, 180);
 });
 $("#grip").addEventListener("pointerleave", () => clearTimeout(expandT));
@@ -175,16 +158,20 @@ $("#card").addEventListener("pointerleave", () => {
 });
 $("#panel").addEventListener("pointerenter", () => { clearTimeout(collapseT); clearTimeout(expandT); });
 $("#panel").addEventListener("pointerleave", () => {
-  if (!previewOpen) return;          /* 点击固定展开的不自动收起 */
+  if (!previewOpen) return;
   clearTimeout(collapseT);
   collapseT = setTimeout(() => { if (state === "panel") { previewOpen = false; setState("peek"); } }, 420);
 });
+$("#cList").addEventListener("wheel", e => {
+  const list = $("#cList");
+  if (list.scrollHeight > list.clientHeight) { e.preventDefault(); list.scrollTop += e.deltaY; }
+}, { passive: false });
 $("#grip").addEventListener("click", () => {
   if (state === "panel") { readId = null; setState("peek", true); return; }
-  if (state === "card")  { readId = null; previewOpen = false; setState("panel", true); return; }
-  if (state === "peek")  { previewOpen = false; setState("panel", true); }
+  if (state === "card") { readId = null; setState("panel", true); return; }
+  if (state === "peek") { previewOpen = false; setState("panel", true); }
 });
-$("#card").addEventListener("click", () => { readId = null; previewOpen = false; setState("panel", true); });
+$("#openPanel").addEventListener("click", () => { readId = null; previewOpen = false; setState("panel", true); });
 $("#panelX").addEventListener("click", () => { readId = null; previewOpen = false; setState("peek", true); });
 /* 关闭悬浮窗 = 销毁面板窗口（回收渲染进程）。
    applyMode 之前先把设置落盘；销毁由 Rust 完成，之后不能再 await 自己。 */
@@ -198,7 +185,14 @@ function backToMain() {
   Bridge.showMain();
 }
 $("#panelHome").addEventListener("click", backToMain);
+$("#toHost").addEventListener("click", backToMain);
+$("#hideBtn").addEventListener("click", () => { closeFloat(); });
 $("#pBody").addEventListener("click", e => onOpenClick(e));
+$("#cList").addEventListener("click", e => {
+  if (handleDone(e, toggleDone, render)) return;
+  const o = e.target.closest("[data-open]");
+  if (o) { readId = o.dataset.open; setState("panel", true); render(); }
+});
 function handleDone(e, fn, after) {
   const d = e.target.closest("[data-done]");
   if (d) { fn(d.dataset.done); return true; }
@@ -237,17 +231,7 @@ function onOpenClick(e) {
   }
 }
 
-/* 速记 */
-function bindQuick(sel, tipSel) {
-  QW.bindQuickSave(sel, tipSel, {
-    getNotes: () => notes,
-    getCats: () => cats,
-    setNotes: v => { notes = v; },
-    afterSave: () => render(),
-    tipText: "回车保存"
-  });
-}
-bindQuick("#quick", "#qTip");
+/* 速记已移除（v1.4.5-alpha8 用户反馈：浮窗不需要速记入口，编辑走内联工具栏） */
 
 addEventListener("keydown", e => {
   if (e.key === "Escape" && state === "panel") { readId = null; setState("peek", true); }
