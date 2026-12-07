@@ -213,13 +213,16 @@
       if (!body.childNodes.length) { const d = document.createElement('div'); d.className = 'ln'; d.innerHTML = '<br>'; body.appendChild(d); }
     }
     renderBody(n.text);
-    /* 点击 .ck 切换勾选 */
+    /* 点击 .ck 切换勾选 + 全部勾选时自动完成 */
     body.addEventListener('click', e => {
       const ck = e.target.closest('.ck');
       if (!ck) return;
       const done = ck.dataset.d !== '1';
       ck.dataset.d = done ? '1' : '0'; ck.title = done ? '标记未完成' : '标记完成';
       ck.closest('.ln').classList.toggle('done', done);
+      /* 与主界面一致：全部分点勾选 → 备忘自动标记完成；取消任一 → 取消完成 */
+      const todos = Array.from(body.querySelectorAll('.ln.todo'));
+      if (todos.length) { const all = todos.every(l => l.classList.contains('done')); n.done = all; n.doneAt = all ? Date.now() : null; }
       scheduleSave();
     });
     /* 序列化：.ln.todo → `- [ ]` / `- [x]`，其余 → 纯文本 */
@@ -253,12 +256,40 @@
     }
     body.addEventListener('input', scheduleSave);
     titleEl.addEventListener('input', scheduleSave);
-    /* 格式命令 */
+    /* 格式命令 + chip 交互 */
     target.querySelector('.me-toolbar').addEventListener('click', e => {
       const btn = e.target.closest('[data-cmd]');
       if (btn) { execFormat(btn.dataset.cmd, body); return; }
       const chip = e.target.closest('[data-attr]');
-      if (chip && opts.onAttr) opts.onAttr(chip.dataset.attr, n);
+      if (!chip) return;
+      const attr = chip.dataset.attr;
+      if (attr === 'freq') {
+        /* 频次选择菜单（与主界面 MODES 一致） */
+        const FREQ_OPTS = [['none','不设重复'],['daily','每天'],['weekday','工作日'],['weekend','周末'],['custom','每周指定天'],['monthly','每月']];
+        openMenu(chip, FREQ_OPTS.map(([v, l]) => ({
+          key: v, label: (n.freq === v ? '✓ ' : '   ') + l,
+          run: () => { n.freq = v; if (v === 'none') { n.fdays = []; n.fmdates = []; } touchNote(n); bumpRev(n); if (opts.onSave) opts.onSave(n); if (opts.onBack) opts.onBack(); }
+        })));
+      } else if (attr === 'remind') {
+        /* 提醒开关：直接 toggle */
+        n.remind = !remindOn(n);
+        if (n.remind && n.ftime == null) n.ftime = 540; /* 默认 9:00 */
+        touchNote(n); bumpRev(n); if (opts.onSave) opts.onSave(n);
+        chip.title = n.remind ? '提醒已开启' : '设置提醒';
+        chip.classList.toggle('on', !!n.remind);
+      } else if (attr === 'timer') {
+        /* 计时器开关（与主界面 btnTimer 同逻辑） */
+        if (n.timer && n.timer.added) {
+          if (!n.timer) n.timer = { running: false, startedAt: null, elapsed: 0, added: false };
+          n.timer.elapsed = timerOf(n); n.timer.running = false; n.timer.startedAt = null; n.timer.added = false;
+        } else {
+          const prev = (n.timer && n.timer.elapsed) || 0;
+          n.timer = { running: false, startedAt: null, elapsed: prev, added: true };
+        }
+        touchNote(n); bumpRev(n); if (opts.onSave) opts.onSave(n);
+        chip.classList.toggle('on', !!(n.timer && n.timer.added));
+        chip.title = (n.timer && n.timer.added) ? '计时器' : '开启计时器';
+      }
     });
     /* 返回 / 完成切换 */
     target.querySelector('[data-back]')?.addEventListener('click', () => {

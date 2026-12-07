@@ -128,7 +128,7 @@ function render() {
   moreEl.hidden = !(more > 0);
   if (state === "panel") {
     const r = readId && notes.find(x => x.id === readId && !x.deleted);
-    if (r) QW.renderEditMini($("#pBody"), r, cats, { onSave: () => { persist(true); render(); }, onBack: () => { readId = null; render(); }, onAttr: (attr, note) => { Bridge.showMain(); if (attr === 'freq') localStorage.setItem('qingji.editNote', note.id); } });
+    if (r) QW.renderEditMini($("#pBody"), r, cats, { onSave: () => { persist(true); render(); }, onBack: () => { readId = null; render(); } });
     else renderList($("#pBody"), notes, cats, "暂无待办；已完成的备忘可在主界面查看", { ctx: "panel", compact: (settings.listDensity || "standard") === "compact" });
   }
 }
