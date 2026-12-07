@@ -1,5 +1,5 @@
 ════════════════════════════════════════════════════════
-轻记 QingJi · 使用说明（v1.4.5-p7 整合版）
+轻记 QingJi · 使用说明（v1.4.5-alpha8 整合版）
 ════════════════════════════════════════════════════════
 
 ① 快速上手
@@ -115,6 +115,31 @@
   与 3 张对照截图（组件规范-按钮与状态 / 输入与弹窗 / 卡片与色彩），既有 5 张响应式截图同步刷新。
   回归：p7 新增断言（token / 变体 / danger 独立）+ p6dom 16/16 + p5dom 14/14 + h1–h13 / mt4 / mt8 / mt9
   全通过；Rust 89/89。
+· v1.4.5-alpha8：悬浮窗 / 钉屏便签 / 计时浮窗 场景化精简：
+    悬浮窗（侧边把手）：悬停只显示「最近一条备忘」的紧凑摘要卡（260×132 · 标题 1 行 + 摘要 2 行
+      + 「点击查看全部 →」提示），整张卡是一个点击热区；旧的多行工具栏（打开主界面 / 收起 / 查看我的备忘
+      等）与 4 条预览列表全部去掉。点击展开完整面板时仍是单行头部 + 列表 + 速记 textarea 三段布局。
+    钉屏便签：正文优先。头部只保留 1 个「更多」按钮（`#sMore`）与 2 个状态徽章（钉住 / 静止透明度 %）；
+      原常驻 4 个图标按钮（透明度 / 打开主界面 / 钉住 / 关闭）与浮层 `.op-pop` 全部收进更多菜单，
+      右键菜单与「更多」按钮共用同一份 `stickMenuItems`，避免两种入口的项集漂移。透明度可读性：
+      新增 `.stick:focus-within{opacity:1}` 覆盖键盘 tab 焦点路径（原仅 `:has(input:focus)`），
+      鼠标进入 / textarea 聚焦 / 键盘聚焦都会即时变清晰；钉住时仍按设定透明度但输入框聚焦不受影响。
+    计时浮窗：只保留「任务名 / 计时数字 / 暂停-继续 / 结束 / 更多」4 项常驻元素。原「返回」按钮
+      降级到更多菜单，菜单包含「返回不结束（保留计时）· 复制耗时 01:23:45 · 打开主界面」；
+      计时数字仍是 `font-variant-numeric: tabular-nums` 等宽数字，不因秒数变化抖动；
+      「结束」按钮走 danger token（`--danger-line / --danger-soft / --danger-ink`），
+      符合 v1.4.5-p7 的组件规范；「暂停 / 继续」仍走 accent-pale 系。
+    互斥替换的轻量提示：Rust `apply_mode_inner` 读旧 `activeMode` 作为 `prev`，与新模式一起
+      构成 `{from,to,at}` 快照，同时 emit 新事件 `mode-switch-hint` 给现存的 panel/stick/main 三个窗口，
+      并把同一段 JSON 通过 `initialization_script` 注入到「新建」的 panel/stick（避免时序丢包）。
+      新出现的窗口在 boot 时读到 hint 且 `from!=to&&from!=none&&to==self`，会用 toast 明确说明
+      「X 已启用，Y 已收起」，不再静默关闭另一个窗口。
+    业务逻辑保持不变：`timer_start / timer_end / dock_layout / win_show / set_stick_on_top_cmd`
+      命令签名完全一致；stick 的 `remember/restore` 几何记忆、panel 的 `explicitUntil` 宽限期、
+      `syncVis/syncWants/shouldShow` 判定链均未改动。仅界面密度、按钮位置、状态呈现方式变化。
+    新增 7 张真实截图（`docs\设计参考\小浮窗-*.png`）覆盖三种窗口 × 状态 × 主题；
+      结构回归 p8check 34/34 + p7css 67/67 + p6dom 16/16 + p5dom 14/14 + h1–h13 / mt4 / mt8 / mt9
+      全通过；Rust `cargo test --release` 89/89。
 
 ⑦ 本次更新（v0.8.11 · 新应用图标 + 备份路径优化）
   · 应用图标换成新的「白纸 + 陶土笔触」图形：已生成 16/24/32/48/64/128/256/512/1024 各尺寸 PNG，

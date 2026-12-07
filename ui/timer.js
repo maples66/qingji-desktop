@@ -96,12 +96,26 @@ $("#tfStop").onclick = async () => {
     }, "结束并标记完成", "继续计时");
 };
 
-/* 返回：回到进入计时前的界面，计时状态保持不变 */
-$("#tfBack").onclick = async () => {
+/* v1.4.5-alpha8：「更多」菜单——把「返回不结束 / 复制耗时 / 打开主界面」
+   从常驻按钮降级到菜单里，让计时窗只保留任务名、计时数字、暂停/继续、结束 4 项 */
+$("#tfMore").addEventListener("click", async e => {
+  e.stopPropagation();
   const origin = cur ? cur.origin : "main";
-  cur = null;
-  Bridge.timerEnd(origin);   /* 同上：先清自身状态再请求销毁 */
-};
+  const n = cur ? notes.find(x => x.id === cur.id) : null;
+  const elapsed = n ? fmtElapsed(timerOf(n)) : "";
+  const items = [
+    { key: "back", label: "返回不结束（保留计时）", run: () => { cur = null; Bridge.timerEnd(origin); } },
+    { key: "copy", label: elapsed ? `复制耗时 ${elapsed}` : "复制耗时", run: async () => {
+      try { await navigator.clipboard.writeText(elapsed || ""); }
+      catch { try { window.prompt("复制以下耗时：", elapsed || ""); } catch {} }
+    } },
+    { key: "main", label: "打开主界面", run: () => Bridge.showMain() }
+  ];
+  QW.openMenu(e.currentTarget, items);
+});
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { const m = document.querySelector(".qw-menu"); if (m && !m.hidden) m.remove(); }
+});
 
 /* 自由拖动：手动跟随指针移动窗口（不依赖系统原生拖动，行为更可控）。
    按下时记录指针与窗口左上角的差值，移动时按差量更新窗口位置。

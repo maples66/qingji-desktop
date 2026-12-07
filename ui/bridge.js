@@ -52,6 +52,12 @@
   function onModeChanged(cb) {
     if (hasTauri() && T.event) { T.event.listen("mode-changed", e => cb(e.payload)); }
   }
+  /* v1.4.5-alpha8：模式切换前后快照（{from,to,at}），给新出现的窗口做「已从 X 切到 Y」提示 */
+  function onModeSwitchHint(cb) {
+    if (hasTauri() && T.event) {
+      T.event.listen("mode-switch-hint", e => { try { cb(typeof e.payload === "string" ? JSON.parse(e.payload) : e.payload); } catch {} });
+    }
+  }
   async function applyMode(mode) {
     if (hasTauri()) { try { await T.core.invoke("apply_mode", { mode }); } catch {} }
   }
@@ -238,5 +244,5 @@
   const self = () => (hasTauri() ? T.window.getCurrentWindow() : null);
 
   window.hasTauri = hasTauri;
-  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, onReminderFire, onCloudStatus, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup, readImage, pickImages };
+  window.Bridge = { load, save, configLoad, configSave, onChange, onConfigChanged, onDockReinit, onStickShow, onModeChanged, onModeSwitchHint, applyMode, dock, winShow, dragWindow, winGeo, winVisible, setStickTop, dataDir, exportBackup, exportJson, openFolder, pickFolder, onDesktopVisible, onWinShown, onAppTick, onReminderFire, onCloudStatus, showMain, notifyBalloon, appendLog, onOpenNote, timerStart, timerEnd, timerSavePos, onTimerShow, quit, self, appVersion, updateCheck, updateDownload, updateApply, onUpdateProgress, openUrl, cloudConfig, cloudConfigSave, cloudTest, cloudSync, cloudStatus, listBackups, restoreBackup, readImage, pickImages };
 })();

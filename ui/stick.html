@@ -12,29 +12,19 @@
     <span class="ph-g"><i class="ic ic-logo"></i></span><span class="sh-t">轻记</span>
     <span class="sh-meta" id="sCount"></span>
     <span class="sh-clock" id="shClock" data-tauri-drag-region="false"></span>
+    <!-- v1.4.5-alpha8：正文优先，头部只保留必要状态与一个「更多」入口。
+         透明度 / 钉住 / 置顶 / 打开主界面 / 关闭 全部收进 #sMore 菜单；
+         低频动作不再是常驻的一排图标按钮 -->
+    <span class="sh-state" id="sStateLock" hidden title="已钉住：位置与大小已锁定"><i class="ic ic-lock"></i><span>已钉住</span></span>
+    <span class="sh-state" id="sStateOp" hidden title="静止透明度（鼠标移入或聚焦编辑时自动变清晰）"></span>
     <span class="sh-r">
-      <button class="sh-btn" id="sOpBtn" title="透明度"><i class="ic ic-opacity"></i></button>
-      <button class="sh-btn" id="sToMain" title="打开主界面"><i class="ic ic-expand"></i></button>
-      <button class="sh-btn" id="sPin" title="钉住：锁定位置与大小" aria-label="钉住便签"><i class="ic ic-lock"></i></button>
-      <button class="sh-btn sh-x" id="sX" title="关闭便签"><i class="ic ic-btn-close"></i></button>
+      <button class="sh-btn sh-more" id="sMore" title="更多：透明度 / 钉住 / 显示方式 / 关闭" aria-haspopup="true" aria-label="更多操作"><i class="ic ic-more"></i></button>
     </span>
   </div>
   <div id="sBody" class="sb"></div>
   <div class="sf">
     <textarea id="sQuick" rows="1" placeholder="回车速记一条备忘（Shift+Enter 换行）" aria-label="速记输入框，回车保存，Shift+Enter 换行"></textarea>
     <span class="s-tip" id="sTip">回车保存</span>
-  </div>
-  <div class="op-pop" id="opPop" hidden>
-    <label>静止时透明度 <b id="opVal"></b></label>
-    <div class="op-presets">
-      <button class="op-p" data-op="20">20%</button>
-      <button class="op-p" data-op="40">40%</button>
-      <button class="op-p" data-op="60">60%</button>
-      <button class="op-p" data-op="80">80%</button>
-      <button class="op-p" data-op="100">100%</button>
-    </div>
-    <input type="range" id="opRange" min="0" max="100" step="5">
-    <p class="op-tip">透明度越低越不打扰，但也越难发现。<br>鼠标移入便签可查看与编辑；0 = 平时隐形，鼠标碰到才显形。</p>
   </div>
   <div id="sResize" class="s-resize" title="拖动调整大小（未钉住时）"></div>
 </div>

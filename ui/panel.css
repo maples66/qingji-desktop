@@ -15,41 +15,27 @@ html,body{background:transparent}
 .g-glyph{width:26px;height:26px;font-size:26px;line-height:1;color:var(--accent);font-weight:600;display:inline-grid;place-items:center}
 .g-count{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--ink-2);background:var(--bg-hover);border-radius:99px;padding:1px 5px}
 
-/* ── 悬停卡片 ── */
+/* ── 悬停卡片（v1.4.5-alpha8 精简）──
+   单条最近备忘的紧凑摘要，整张卡是一个可点热区（点击展开完整面板）。
+   旧版的多行 `.ch` 头 + `.plist` + `.cfoot` 已去掉，不再出现「多行工具栏」。 */
 #card{
   position:absolute;right:54px;top:50%;transform:translateY(-50%);
   width:250px;background:var(--bg-paper);border:1px solid var(--line);border-right:none;
-  border-radius:var(--radius) 0 0 var(--radius);box-shadow:none;padding:12px;
-  opacity:1;transition:opacity var(--t-panel);
+  border-radius:var(--radius) 0 0 var(--radius);box-shadow:none;padding:0;
+  opacity:1;transition:opacity var(--t-panel);cursor:pointer;
 }
 [data-state="peek"] #card,[data-state="hidden"] #card{display:none}
-.ch{display:flex;align-items:center;margin-bottom:8px}
-.ch-t{font-size:13px;font-weight:600;color:var(--ink)}
-.ch-ic{width:24px;height:24px;border-radius:var(--radius-sm);font-size:12px;color:var(--ink-2);display:grid;place-items:center;background:transparent}
-.ch-ic:hover{background:var(--bg-hover);color:var(--ink)}
-.ch-sp{margin-left:auto;display:flex;gap:2px}
-/* 悬浮窗卡片列表：分割线左右各内缩 16px */
-.plist{list-style:none;display:flex;flex-direction:column;gap:0;max-height:230px;overflow:auto}
-.pitem{position:relative;border:0;border-radius:0;padding:13px 9px;cursor:pointer;background:transparent;display:flex;gap:8px;align-items:flex-start}
-.pitem::after{content:"";position:absolute;left:16px;right:16px;bottom:0;border-bottom:1px solid var(--line)}
-.pitem:last-child::after{display:none}
-.pitem:hover{background:var(--bg-hover)}
-.pi-main{flex:1;min-width:0}
-.pi-t{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);display:flex;align-items:center;gap:6px}
-.pi-tt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pi-tt.pi-unt{font-weight:400;font-size:13px;color:var(--ink-2)}
+.cc{padding:12px 14px 10px;display:flex;flex-direction:column;gap:2px;min-height:100px;justify-content:center}
+.cc-title{font-size:13px;font-weight:600;color:var(--ink);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.cc-summary{font-size:12px;color:var(--ink-2);line-height:1.55;margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;word-break:break-all}
+.cc-hint{font-size:11px;color:var(--ink-3);margin-top:8px;font-family:"Cascadia Code",Consolas,monospace;letter-spacing:0}
+#card:hover .cc-hint{color:var(--accent-text)}
+#card:active{background:var(--bg-hover)}
+#card:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px}
 /* 阅读视图里的行内 Markdown */
 .r-quote{color:var(--ink-2);border-left:3px solid var(--accent);padding-left:8px}
 .r-code{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;background:var(--bg-badge);border-radius:4px;padding:0 5px}
 .r-link{color:var(--accent-text);text-decoration:underline;text-underline-offset:2px}
-.pi-t .ic{flex:none;width:12px;height:12px}
-.pi-d{font-size:12px;color:var(--ink-2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pempty{font-size:12px;color:var(--ink-3);padding:14px 4px;text-align:center}
-.cfoot{display:flex;align-items:center;margin-top:9px;font-size:13px}
-.cfoot .ch-ic{margin-left:auto}
-.copen{padding:6px 10px;border-radius:var(--radius-sm);color:var(--ink-2);background:transparent;display:inline-flex;align-items:center;gap:6px}
-.copen .ic{width:14px;height:14px}
-.copen:hover{color:var(--accent);background:var(--bg-hover)}
 
 /* ── 备忘面板 ── */
 #panel{
@@ -102,8 +88,6 @@ html,body{background:transparent}
 .back{font-size:12px;color:var(--ink-2);padding:3px 8px;border-radius:var(--radius-sm);display:inline-flex;align-items:center;gap:5px}
 .back .ic{width:14px;height:14px}
 .back:hover{background:var(--bg-hover);color:var(--ink)}
-.copen{padding:6px 10px;border-radius:var(--radius-sm);color:var(--ink-2);background:transparent;display:inline-flex;align-items:center;gap:6px}
-.copen .ic{width:14px;height:14px}
 .rt{font-size:16px;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 .rtime{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--ink-3);letter-spacing:0}
 .rtext{font-size:14px;line-height:1.85;letter-spacing:0;white-space:pre-wrap;word-break:break-all;margin-top:10px;color:var(--ink-body)}
@@ -114,7 +98,6 @@ html,body{background:transparent}
 .done-box:hover{color:var(--ink-2)}
 .done-box.checked{color:var(--accent)}
 .rh .done-box{margin-left:6px;align-self:center}
-.pitem.is-done{opacity:.5}
 
 /* ── 钉屏便签 ── */
 .stick-body{background:transparent;overflow:hidden}
@@ -125,10 +108,10 @@ html,body{background:transparent}
   box-shadow:none;
   opacity:var(--sop);transition:opacity .22s ease;
 }
-/* 显形有三条路径：鼠标进入整体（.reveal）、正在输入框里打字、鼠标停在列表项上。
-   锁定状态必须把「触碰」这两条都关掉，否则碰主体仍会变全不透明；
-   输入框聚焦仍保持清晰（那时用户正在打字）。 */
-.stick.reveal:not(.locked),.stick:has(input:focus),.stick:not(.locked):has(.pl:hover){opacity:1}
+/* 显形有三条路径：鼠标进入整体（.reveal）、任何键盘焦点（focus-within）、鼠标停在列表项上。
+   v1.4.5-alpha8：把 :has(input:focus) 扩展到 :focus-within，覆盖 textarea 与键盘 tab 焦点；
+   锁定状态仍只断掉「触碰」两条，输入框 / textarea 聚焦时保持清晰 */
+.stick.reveal:not(.locked),.stick:focus-within,.stick:not(.locked):has(.pl:hover){opacity:1}
 .sh{flex:none;height:38px;display:flex;align-items:center;gap:7px;padding:0 6px 0 12px;border-bottom:1px solid var(--line);background:var(--bg-app)}
 .sh.movable{cursor:grab}
 .sh-t{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0;max-width:92px}
@@ -138,6 +121,15 @@ html,body{background:transparent}
 .sh-btn:hover{background:var(--bg-hover);color:var(--ink)}
 .sh-btn.on{background:transparent;color:var(--accent)}
 .sh-x:hover{background:var(--danger-soft);color:var(--danger)}   /* v1.4.5-p7：关闭钉屏是破坏性动作，走 danger token */
+/* v1.4.5-alpha8：状态徽章 —— 钉住 / 静止透明度，用小 chip 常驻头部，让「低频动作收进菜单」后状态仍可见 */
+.sh-state{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-family:"Cascadia Code",Consolas,monospace;color:var(--ink-3);background:var(--bg-badge);border-radius:99px;padding:2px 8px;height:20px;white-space:nowrap;letter-spacing:0}
+.sh-state .ic{width:11px;height:11px;color:var(--ink-3)}
+.sh-state[hidden]{display:none}
+#sStateLock{color:var(--accent-text);background:var(--accent-pale)}
+#sStateLock .ic{color:var(--accent-text)}
+.sh-btn:focus-visible{outline:var(--focus-w) solid var(--focus-ring);outline-offset:1px}
+.sh-btn:active{background:var(--bg-press)}
+.sh-btn.sh-more .ic{width:16px;height:16px}
 .sb{flex:1;min-height:0;overflow:auto;padding:8px 10px;user-select:text}
 .sf{flex:none;display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);padding:8px 10px;background:var(--bg-paper)}
 .sf input,.sf textarea{flex:1;min-width:0;min-height:40px;font-size:13px;background:var(--bg-input);border:0;border-radius:6px;padding:9px 12px;color:var(--ink);font-family:inherit;resize:none;line-height:1.6}
@@ -145,15 +137,6 @@ html,body{background:transparent}
 .sf input:focus,.sf input:focus-visible,.sf textarea:focus,.sf textarea:focus-visible{outline:none;border:0;box-shadow:inset 0 -1.5px 0 var(--accent)}
 .sf input::placeholder,.sf textarea::placeholder{color:var(--ink-3)}
 .s-tip{font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:var(--ink-3);white-space:nowrap;letter-spacing:0}
-.op-pop{position:absolute;top:40px;right:10px;z-index:5;width:210px;background:var(--bg-paper);border:1px solid var(--line);border-radius:var(--radius);box-shadow:none;padding:10px 12px}
-.op-pop label{font-size:12px;color:var(--ink-2);display:flex;justify-content:space-between}
-.op-pop b{color:var(--accent);font-family:"Cascadia Code",Consolas,monospace}
-.op-presets{display:flex;gap:6px;margin-top:8px}
-.op-p{flex:1;padding:5px 0;font-size:12px;color:var(--ink-2);border:1px solid var(--line);border-radius:var(--radius-sm);background:transparent}
-.op-p:hover{border-color:var(--line-2);color:var(--ink)}
-.op-p.on{background:var(--accent);border-color:var(--accent);color:var(--accent-contrast)}
-.op-pop input[type=range]{width:100%;margin-top:8px;accent-color:var(--accent)}
-.op-tip{margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink-3)}
 .s-resize{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;
   background:linear-gradient(135deg,transparent 45%,var(--ink-3) 45%,var(--ink-3) 55%,transparent 55%,transparent 70%,var(--ink-3) 70%,var(--ink-3) 80%,transparent 80%);opacity:.35}
 .s-resize:hover{opacity:.7}

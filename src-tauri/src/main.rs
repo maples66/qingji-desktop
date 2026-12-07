@@ -77,6 +77,14 @@ fn store_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.joi
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> { Ok(app_dir(app)?.join("qingji.config.json")) }
 
 /// 把当前浮窗模式写进配置文件（保留其它字段）。
+/// 从磁盘配置里读当前的 activeMode，用于「切换前」的快照（v1.4.5-alpha8）。
+fn read_active_mode(app: &AppHandle) -> Option<String> {
+    let path = config_path(app).ok()?;
+    let raw = fs::read_to_string(&path).ok()?;
+    let root: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    root.get("activeMode").and_then(|v| v.as_str()).map(String::from)
+}
+
 /// 托盘菜单切换模式时前端窗口可能处于隐藏状态、收不到广播，
 /// 因此由后端统一落盘，保证「配置 = 实际模式」。
 fn persist_active_mode(app: &AppHandle, mode: &str) -> Result<(), String> {
@@ -1071,22 +1079,35 @@ fn win_geo(app: AppHandle, label: String) -> Result<String, String> {
 fn apply_mode_inner(app: &AppHandle, mode: &str) {
     /* 模式必须先落盘再建窗：新建窗口的 JS 可能来不及收事件，它会从配置里读模式自举。
        另外托盘切换时前端窗口可能隐藏、收不到广播，落盘保证「配置 = 实际模式」 */
+    let prev = read_active_mode(app).unwrap_or_else(|| "none".to_string());
     let _ = persist_active_mode(app, mode);
+    /* v1.4.5-alpha8：切换前的模式快照。两个浮窗互斥替换（dock↔stick）或任一→none 时，
+       新出现（或仍存活）的窗口会据此提示「已从 X 切到 Y」，不再静默关掉另一个窗口。
+       同时通过初始化脚本 + 事件双通道送达，覆盖「窗口被销毁重建」与「窗口已存在被唤回」两种情形 */
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let hint = serde_json::json!({ "from": prev, "to": mode, "at": now_ms });
+    let hint_js = format!("window.__QJ_MODE_HINT={};", hint);
     // 先通知仍然存活的窗口（含被隐藏的主界面，它靠这个同步按钮状态）
     if let Some(p) = app.get_webview_window("panel") {
         let _ = p.emit("mode-changed", mode);
+        let _ = p.emit("mode-switch-hint", &hint);
     }
     if let Some(s) = app.get_webview_window("stick") {
         let _ = s.emit("mode-changed", mode);
+        let _ = s.emit("mode-switch-hint", &hint);
     }
     if let Some(m) = app.get_webview_window("main") {
         let _ = m.emit("mode-changed", mode);
+        let _ = m.emit("mode-switch-hint", &hint);
     }
     // 再销毁不该存在的浮窗，回收它们的 WebView2 渲染进程（互斥 + 省内存）
     match mode {
         "dock" => {
             close_window(app, "stick");
-            let (p, created) = match ensure_window(app, "panel") {
+            let (p, created) = match ensure_window_with(app, "panel", Some(hint_js.clone()), None) {
                 Ok(v) => v,
                 Err(_) => return,
             };
@@ -1099,7 +1120,7 @@ fn apply_mode_inner(app: &AppHandle, mode: &str) {
         }
         "stick" => {
             close_window(app, "panel");
-            let (s, created) = match ensure_window(app, "stick") {
+            let (s, created) = match ensure_window_with(app, "stick", Some(hint_js.clone()), None) {
                 Ok(v) => v,
                 Err(_) => return,
             };

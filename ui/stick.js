@@ -30,23 +30,28 @@ function persistSettings(immediate) {
 }
 const persist = persistData;
 
-/* ── 透明度 / 悬停显形 ── */
+/* ── 透明度 / 悬停显形（v1.4.5-alpha8 精简）──
+   头部只留一个「更多」入口 + 两个状态徽章（钉住 / 当前静止透明度）；
+   透明度调节走 #sMore 菜单（也支持右键唤出），不再常驻一排图标按钮。 */
 function applyOpacity() {
   const op = Math.max(0, Math.min(100, settings.stick.opacity));
   root.style.setProperty("--sop", op / 100);
-  $("#opVal").textContent = op + "%";
-  $("#opRange").value = op;
-  document.querySelectorAll("#opPop .op-p").forEach(b => b.classList.toggle("on", +b.dataset.op === op));
+  const badge = $("#sStateOp");
+  if (badge) {
+    badge.hidden = op >= 100;              /* 完全不透明时不显示这个状态徽章 */
+    badge.textContent = op + "%";
+    badge.title = `静止透明度 ${op}%：鼠标移入或聚焦编辑时自动清晰`;
+  }
 }
 /* 触碰显形只在「未锁定」时生效：锁定后保持设定透明度，鼠标经过不再变化 */
 root.addEventListener("pointerenter", () => { if (!pinned) root.classList.add("reveal"); });
-root.addEventListener("pointerleave", () => { root.classList.remove("reveal"); $("#opPop").hidden = true; });
+root.addEventListener("pointerleave", () => { root.classList.remove("reveal"); });
 
 /* ── 钉住 / 未钉住 ── */
 function applyPin() {
   pinned = !!settings.stick.pinned;
-  $("#sPin").classList.toggle("on", pinned);
-  $("#sPin").title = pinned ? "已锁定：位置与大小固定，鼠标触碰不改变透明度（点击解锁）" : "未锁定：可拖动、可调整大小，鼠标触碰时取消透明（点击锁定）";
+  const lockBadge = $("#sStateLock");
+  if (lockBadge) lockBadge.hidden = !pinned;
   $("#sResize").hidden = pinned;
   $("#sHead").classList.toggle("movable", !pinned);
   /* 关键：CSS 的显形规则按这个类关闭（碰整体、碰列表项两条路径都要断），
@@ -55,7 +60,6 @@ function applyPin() {
   if (pinned) root.classList.remove("reveal");
   try { w.setResizable(!pinned); } catch {}
 }
-$("#sPin").onclick = () => { settings.stick.pinned = !settings.stick.pinned; applyPin(); persistSettings(true); };
 $("#sHead").addEventListener("pointerdown", e => {
   if (pinned || e.target.closest("button")) return;
   try { w.startDragging(); } catch {}
@@ -124,22 +128,22 @@ function syncVis() {
   else if (!show && winVisible) { winVisible = false; Bridge.winShow("stick", false); }
 }
 
-/* ── 右键管理菜单 ── */
+/* ── 右键 / 「更多」按钮 管理菜单 ── */
 function ctxAnchor(x, y) { return { getBoundingClientRect: () => ({ left: x, top: y, right: x, bottom: y, width: 0, height: 0 }) }; }
 function stickMenuItems() {
   const always = (settings.stick.displayMode || "desktop") === "always";
   const items = [
-    { key: "lock", label: pinned ? "解锁（可拖动 / 触碰显形）" : "锁定（固定位置与透明度）", run: () => { settings.stick.pinned = !pinned; applyPin(); persistSettings(true); } },
-    { key: "mode", label: always ? "改为仅桌面显示" : "改为始终显示", run: () => { settings.stick.displayMode = always ? "desktop" : "always"; applyTop(); persistSettings(true); syncVis(); } },
-    { key: "main", label: "打开主界面", run: () => Bridge.showMain() },
-    { key: "off", label: "关闭钉屏", run: () => { closeStick(); } },
+    { key: "lock", label: pinned ? "解锁：可拖动 / 触碰显形" : "锁定：固定位置与透明度", run: () => { settings.stick.pinned = !pinned; applyPin(); persistSettings(true); } },
+    { key: "op20", label: "透明度 · 20%（轻隐）", run: () => { settings.stick.opacity = 20; applyOpacity(); persistSettings(true); } },
+    { key: "op40", label: "透明度 · 40%", run: () => { settings.stick.opacity = 40; applyOpacity(); persistSettings(true); } },
+    { key: "op60", label: "透明度 · 60%", run: () => { settings.stick.opacity = 60; applyOpacity(); persistSettings(true); } },
+    { key: "op80", label: "透明度 · 80%", run: () => { settings.stick.opacity = 80; applyOpacity(); persistSettings(true); } },
+    { key: "op100", label: "透明度 · 不透明", run: () => { settings.stick.opacity = 100; applyOpacity(); persistSettings(true); } },
+    { key: "mode", label: always ? "改为仅桌面显示" : "改为始终显示（置顶）", run: () => { settings.stick.displayMode = always ? "desktop" : "always"; applyTop(); persistSettings(true); syncVis(); } },
+    { key: "main", label: "打开主界面（关闭便签）", run: () => openMainAndClose() },
+    { key: "off", label: "关闭钉屏", run: () => closeStick() },
   ];
-  const ops = [25, 45, 65, 85, 100].map(v => ({
-    key: "op" + v,
-    label: v === 100 ? "透明度：不透明" : "透明度：" + v + "%",
-    run: () => { settings.stick.opacity = v; applyOpacity(); persistSettings(true); }
-  }));
-  return items.slice(0, 3).concat(ops).concat([items[3]]);
+  return items;
 }
 root.addEventListener("contextmenu", e => {
   e.preventDefault();
@@ -237,7 +241,8 @@ async function closeStick() {
   winVisible = false;
   Bridge.applyMode("none");
 }
-$("#sToMain").onclick = async () => {
+/* v1.4.5-alpha8：打开主界面时同时关闭钉屏（原 #sToMain 语义） */
+async function openMainAndClose() {
   settings.activeMode = "none";
   lastSent = null;
   try { await remember(); } catch {}
@@ -245,30 +250,11 @@ $("#sToMain").onclick = async () => {
   winVisible = false;
   Bridge.showMain();
   Bridge.applyMode("none");
-};
-$("#sX").onclick = async () => {
-  settings.activeMode = "none";
-  lastSent = null;
-  try { await remember(); } catch {}
-  try { await persistSettings(true); } catch {}
-  winVisible = false;
-  Bridge.applyMode("none");
-};
-$("#sOpBtn").onclick = e => { e.stopPropagation(); $("#opPop").hidden = !$("#opPop").hidden; };
-$("#opPop").addEventListener("pointerdown", e => e.stopPropagation());
-let opT = null;
-$("#opRange").addEventListener("input", e => {
-  settings.stick.opacity = +e.target.value; applyOpacity();
-  clearTimeout(opT); opT = setTimeout(() => persistSettings(), 300);
-});
-/* 透明度五档预设 */
-$("#opPop").addEventListener("click", e => {
-  const b = e.target.closest("[data-op]"); if (!b) return;
-  settings.stick.opacity = +b.dataset.op; applyOpacity(); persistSettings(true);
-  if (+b.dataset.op < 35) $("#sTip").textContent = "鼠标移入便签可查看与编辑";
-  setTimeout(() => { $("#sTip").textContent = ""; }, 4000);
-});
-addEventListener("keydown", e => { if (e.key === "Escape") { $("#opPop").hidden = true; readId = null; render(); } });
+}
+/* 「更多」按钮：把低频动作（透明度 5 档、锁定 / 解锁、显示方式、打开主界面、关闭）
+   统一收进这里；不占用头部空间，也与右键菜单等价 */
+$("#sMore").addEventListener("click", e => { e.stopPropagation(); QW.openMenu(e.currentTarget, stickMenuItems()); });
+addEventListener("keydown", e => { if (e.key === "Escape") { readId = null; render(); } });
 
 /* 计时器标签每秒就地刷新 */
 setInterval(() => {
@@ -306,6 +292,17 @@ QW.mountWorkClock($("#shClock"), {
     if (mode === "stick") { reload(); winVisible = true; Bridge.winShow("stick", true); markExplicit(6000); }
     else { winVisible = false; }
   });
+  /* v1.4.5-alpha8：悬浮窗 ↔ 钉屏互斥替换时用轻量 toast 说明，不再静默关闭另一个窗口 */
+  function showSwitchHint(h) {
+    if (!h || !h.from || !h.to) return;
+    if (h.from === h.to) return;
+    if (h.to !== "stick") return;                /* 只在被切到 stick 时提示 */
+    const label = h.from === "dock" ? "悬浮窗" : (h.from === "stick" ? "钉屏便签" : null);
+    if (!label) return;                          /* from==="none" 是首次启用 */
+    QW.toastMsg && QW.toastMsg(`钉屏便签已启用，${label}已收起`, "msg");
+  }
+  if (window.__QJ_MODE_HINT) { try { showSwitchHint(window.__QJ_MODE_HINT); } catch {} }
+  if (Bridge.onModeSwitchHint) Bridge.onModeSwitchHint(showSwitchHint);
   Bridge.onStickShow(() => { settings.activeMode = "stick"; persistSettings(); reload(); winVisible = true; Bridge.winShow("stick", true); markExplicit(6000); });
   Bridge.onDesktopVisible(v => { desktopVisible = v; syncVis(); });
   Bridge.onAppTick(() => { try { render(); } catch {} });   /* 心跳：重算「已逾期」等时间文案 */

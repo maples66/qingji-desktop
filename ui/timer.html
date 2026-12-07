@@ -20,12 +20,21 @@
           border:1px solid var(--line);background:var(--bg-paper);display:inline-flex;align-items:center;justify-content:center;
           transition:color var(--t-fast),background var(--t-fast),border-color var(--t-fast)}
   .tf-btn:hover{background:var(--bg-hover);color:var(--ink);border-color:var(--line-2)}
+  .tf-btn:active{background:var(--bg-press)}
+  .tf-btn:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+  .tf-btn:disabled{cursor:not-allowed;opacity:.45;pointer-events:none}
   .tf-btn.pause{border-color:var(--accent-soft);color:var(--accent-text);background:var(--accent-pale)}
   .tf-btn.pause:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
-  .tf-btn.stop{border-color:var(--accent-soft);color:var(--accent-text)}
-  .tf-btn.stop:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+  /* v1.4.5-alpha8：计时浮窗只保留「任务名 · 计时数字 · 暂停/继续 · 结束」，
+     其它动作（返回 / 复制耗时 / 打开主界面）全部收进「更多」菜单。
+     结束 = 破坏性动作，走 danger 系（v1.4.5-p7 已建立 danger token） */
+  .tf-btn.stop{border-color:var(--danger-line);color:var(--danger);background:transparent}
+  .tf-btn.stop:hover{background:var(--danger-soft);border-color:var(--danger);color:var(--danger-ink)}
   .tf-btn.back{color:var(--ink-3);background:transparent;border-style:dashed}
   .tf-btn.back:hover{color:var(--ink);background:var(--bg-hover);border-color:var(--line-2)}
+  .tf-btn.tf-more{flex:0 0 32px;width:32px;padding:0;color:var(--ink-3)}
+  .tf-btn.tf-more .ic{width:16px;height:16px}
+  .tf-btn.tf-more:hover{color:var(--ink);background:var(--bg-hover);border-color:var(--line-2)}
   [data-theme="dark"] .tf{box-shadow:0 6px 22px rgba(0,0,0,.4)}
   /* 悬浮窗很小：确认框用紧凑版，避免按钮被裁掉 */
   .qw-ask-card{width:240px;padding:11px 13px;border-radius:8px}
@@ -46,7 +55,7 @@
   <div class="tf-acts">
     <button class="tf-btn pause" id="tfToggle">暂停</button>
     <button class="tf-btn stop" id="tfStop">结束</button>
-    <button class="tf-btn back" id="tfBack">返回</button>
+    <button class="tf-btn tf-more" id="tfMore" title="更多：返回 / 复制耗时 / 打开主界面" aria-haspopup="true" aria-label="更多"><i class="ic ic-more"></i></button>
   </div>
 </div>
 <script src="bridge.js"></script>
